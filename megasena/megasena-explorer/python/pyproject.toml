@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "megasena"
 version = "0.1.0"
 description = "Exploração estatística do histórico da Mega-Sena (não é previsão de números)."
+authors = [{ name = "Jac Abreu" }]
+license = { text = "Apache-2.0" }
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.4",

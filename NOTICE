@@ -1,0 +1,18 @@
+Mega-Sena Explorer (independent-events-simulation)
+Copyright 2026 Jac Abreu
+https://github.com/JacAbreu/independent-events-simulation
+
+Este produto inclui software desenvolvido por Jac Abreu.
+Licenciado sob a Apache License, Version 2.0 (arquivo LICENSE).
+
+Quem redistribuir este trabalho, modificado ou não, deve manter este arquivo
+NOTICE, o arquivo LICENSE e os avisos de autoria, e indicar nos arquivos
+alterados que eles foram modificados (Apache License 2.0, seção 4).
+
+Dados de terceiros (não cobertos por esta licença):
+- data/raw/Mega-Sena-Resultado-Dataset.xlsx: resultados oficiais da Mega-Sena,
+  publicados pela Caixa Econômica Federal em https://loterias.caixa.gov.br.
+- data/raw/ordem_sorteio.jsonl: respostas da API pública do portal de loterias
+  da Caixa (servicebus2.caixa.gov.br), sem edição.
+"Mega-Sena" é marca da Caixa Econômica Federal. Este projeto não tem vínculo
+com a Caixa.
