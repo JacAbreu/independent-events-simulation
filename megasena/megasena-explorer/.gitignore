@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+go/bin/
+# data/processed/ é gerado por `make data`: versionado para referência,
+# mas nunca editado à mão (o teste test_processed_csv_matches_pipeline confere).
+
+# cache da enumeração de todas as combinações (megasena.todas), refeito por script
+data/cache/

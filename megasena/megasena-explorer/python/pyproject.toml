@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "megasena"
+version = "0.1.0"
+description = "Exploração estatística do histórico da Mega-Sena (não é previsão de números)."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.4",
+    "pandas>=3.0",
+    "scipy>=1.17",
+    "openpyxl>=3.1",
+    "matplotlib>=3.10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: simulações Monte Carlo demoradas (segundos)"]
