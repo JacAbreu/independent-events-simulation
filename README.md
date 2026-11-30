@@ -9,13 +9,13 @@ combinações contra os sorteios já realizados.
 > mede o quanto o histórico se afasta do acaso e trata qualquer desvio como um
 > achado a auditar, não como estratégia de aposta.
 
-**Autoria:** Jac Abreu · **Licença:** [Apache 2.0](../../LICENSE) (veja [Licença e citação](#licença-e-citação))
+**Autoria:** Jac Abreu · **Licença:** [Apache 2.0](LICENSE) (veja [Licença e citação](#licença-e-citação))
 
 ## O que o projeto faz
 
-- **Probabilidades exatas** (`theory.py`) para apostas de 6 a 20 dezenas, conferidas com a tabela oficial da Caixa ([`reports/regras_caixa.md`](reports/regras_caixa.md)).
+- **Probabilidades exatas** (`theory.py`) para apostas de 6 a 20 dezenas, conferidas com a tabela oficial da Caixa ([`reports/regras_caixa.md`](megasena/megasena-explorer/reports/regras_caixa.md)).
 - **Testes de aleatoriedade** com correção para testes múltiplos (Bonferroni e Benjamini-Hochberg) e separação entre análise exploratória e confirmatória.
-- **Hipóteses pré-registradas** em [`reports/hipoteses.md`](reports/hipoteses.md), com data e teste definidos antes de rodar.
+- **Hipóteses pré-registradas** em [`reports/hipoteses.md`](megasena/megasena-explorer/reports/hipoteses.md), com data e teste definidos antes de rodar.
 - **Motor Monte Carlo em Go** (`go/cmd/megasim`), paralelo e reproduzível (mesma seed ⇒ mesmo resultado, com qualquer número de threads).
 - **Enumeração completa** (`go/cmd/megaenum`): cada uma das 50.063.860 combinações conferida contra todo o histórico em ~4 s, usando ~30 MB de RAM.
 
@@ -27,7 +27,11 @@ combinações contra os sorteios já realizados.
 
 ## Instalação
 
+O projeto fica em [`megasena/megasena-explorer/`](megasena/megasena-explorer/). Todos os
+comandos abaixo rodam a partir dessa pasta.
+
 ```bash
+cd megasena/megasena-explorer
 python -m venv ~/python-environment/venv
 ~/python-environment/venv/bin/pip install -r python/requirements.lock
 ~/python-environment/venv/bin/pip install -e "python/[dev]"
@@ -68,9 +72,11 @@ make sim      # reports/etapa4.md e reports/benchmark.md (motor Go)
 - Mesmo supondo esse viés real, a melhor combinação possível teria sena 1 em 28 milhões em vez de 1 em 50 milhões. Estratégias de dezenas "quentes" ou "frias" empatam com a aleatória num sorteio justo.
 - A distribuição de quantas vezes cada uma das 50 milhões de combinações teria premiado tem a forma que o acaso daria.
 
-Detalhes, números e ressalvas: [`reports/`](reports/) e [`CLAUDE.md`](CLAUDE.md).
+Detalhes, números e ressalvas: [`reports/`](megasena/megasena-explorer/reports/) e [`CLAUDE.md`](megasena/megasena-explorer/CLAUDE.md).
 
 ## Estrutura
+
+Dentro de `megasena/megasena-explorer/`:
 
 ```
 data/raw/            dados originais da Caixa (não editar)
@@ -98,11 +104,11 @@ Os dados são da Caixa Econômica Federal e não estão cobertos pela licença d
 
 ## Licença e citação
 
-Copyright 2026 Jac Abreu. Licenciado sob a [Apache License, Version 2.0](../../LICENSE).
+Copyright 2026 Jac Abreu. Licenciado sob a [Apache License, Version 2.0](LICENSE).
 
 Você pode usar, estudar, modificar e redistribuir este trabalho, inclusive comercialmente, desde que:
 
-1. mantenha os arquivos [`LICENSE`](../../LICENSE) e [`NOTICE`](../../NOTICE) e os avisos de autoria;
+1. mantenha os arquivos [`LICENSE`](LICENSE) e [`NOTICE`](NOTICE) e os avisos de autoria;
 2. **cite a autora** (Jac Abreu) e o repositório original;
 3. indique de forma clara, nos arquivos alterados, que eles foram modificados.
 
