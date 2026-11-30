@@ -39,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import io, megasim, theory
+from . import io, megasim, periodo, theory
 
 LAST_SEEN = 3091
 TOTAL = comb(60, 6)
@@ -100,6 +100,19 @@ def compute(d: np.ndarray, force: bool = False, top: int = 30) -> tuple[Path, di
         raise RuntimeError(f"{bin_path} tem tamanho errado; rode com --refazer")
     meta["from_cache"] = not fresh
     return bin_path, meta
+
+
+def prune(keep: set[str]) -> list[Path]:
+    """Apaga as tabelas em cache (~200 MB cada) cujas chaves não estão em `keep`.
+
+    No modo --tudo, cada concurso novo gera uma tabela; ficam só a de 1–3091 e a atual.
+    """
+    removed = []
+    for f in sorted(CACHE.glob("todas_*")):
+        if f.stem.removeprefix("todas_") not in keep:
+            f.unlink()
+            removed.append(f)
+    return removed
 
 
 def lookup(path: Path, bet) -> dict:
@@ -223,13 +236,16 @@ def main(argv=None, resumo: dict | None = None) -> int:
                     help="inclui o cenário HIPOTÉTICO com viés (o mesmo de megasena.prob --vies)")
     ap.add_argument("--seed", type=int, default=20261127,
                     help="seed da calibração dos pesos do viés (a mesma padrão de megasena.prob)")
+    periodo.add_argument(ap)
     a = ap.parse_args(argv)
+    periodo.apply(a)
 
     df = io.load_clean()
-    d = io.draws(df[df["Concurso"] <= LAST_SEEN])
+    d = io.draws(periodo.filtrar(df))
     n = len(d)
     t0 = time.perf_counter()
     path, meta = compute(d, force=a.refazer, top=max(a.top, 30))
+    prune({meta["key"], draws_key(io.draws(df[df["Concurso"] <= periodo.H1_SEEN]))})
     t_load = time.perf_counter() - t0
     exp = expected_joint(n)
     obs = margins(meta)
@@ -237,7 +253,7 @@ def main(argv=None, resumo: dict | None = None) -> int:
     emarg = {"sena": exp.sum(axis=(1, 2)), "quina": exp.sum(axis=(0, 2)),
              "quadra": exp.sum(axis=(0, 1)), "terno": expected_terno(n, kmax)}
 
-    print(f"TODAS AS {br(TOTAL)} COMBINAÇÕES CONFERIDAS CONTRA {br(n)} SORTEIOS (concursos 1–{LAST_SEEN})")
+    print(f"TODAS AS {br(TOTAL)} COMBINAÇÕES CONFERIDAS CONTRA {br(n)} SORTEIOS ({periodo.rotulo()})")
     how = f"lido do cache em {br(t_load, 2)} s" if meta["from_cache"] else "calculado agora"
     print(f"   Cálculo no motor Go: {br(meta['elapsed_seconds'], 1)} s; nesta execução: {how}")
     print(f"   Tabela no disco: {path.relative_to(io.ROOT)} ({br(TOTAL * REC / 1e6)} MB)")

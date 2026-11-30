@@ -22,7 +22,7 @@ import urllib.request
 
 import numpy as np
 
-from . import io
+from . import io, periodo
 
 LAST_SEEN = 3091
 URL = "https://servicebus2.caixa.gov.br/portaldeloterias/api/megasena/{}"
@@ -74,12 +74,12 @@ def download(last: int = LAST_SEEN) -> int:
 
 
 def load_order() -> np.ndarray:
-    """Matriz N×6 com as dezenas na ordem de extração, concursos 1..3091 em ordem."""
+    """Matriz N×6 com as dezenas na ordem de extração, concursos 1..periodo.ultimo() em ordem."""
     rows = {}
     for line in RAW.read_text().splitlines():
         if line.strip():
             j = json.loads(line)
-            if j["numero"] <= LAST_SEEN:
+            if j["numero"] <= periodo.ultimo():
                 rows[j["numero"]] = [int(x) for x in j["dezenasSorteadasOrdemSorteio"]]
     return np.array([rows[n] for n in sorted(rows)])
 
@@ -87,7 +87,7 @@ def load_order() -> np.ndarray:
 def check() -> list[str]:
     """Confere a ordem baixada contra a planilha oficial. Devolve as divergências."""
     df = io.load_clean()
-    d = io.draws(df[df["Concurso"] <= LAST_SEEN])
+    d = io.draws(periodo.filtrar(df))
     order = load_order()
     problems = []
     if len(order) != len(d):
@@ -220,7 +220,12 @@ def analyze(resumo: dict | None = None) -> int:
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--tudo" in argv:
+        argv.remove("--tudo")
+        periodo.usar_tudo()
+    if periodo.aviso():
+        print(periodo.aviso() + "\n")
     cmd = argv[0] if argv else "conferir"
     if cmd == "analisar":
         return analyze()

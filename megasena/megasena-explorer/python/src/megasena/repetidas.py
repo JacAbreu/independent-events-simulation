@@ -24,7 +24,7 @@ from math import comb
 
 import numpy as np
 
-from . import io
+from . import io, periodo
 from .simulation import simulate_draws
 
 LAST_SEEN = 3091  # concursos > 3091 reservados ao teste prospectivo de H1
@@ -108,11 +108,13 @@ def main(argv=None, resumo: dict | None = None) -> int:
                     help="quantos grupos listar (padrão: todos os empatados no máximo)")
     ap.add_argument("--sims", type=int, default=200, help="históricos simulados para comparação")
     ap.add_argument("--seed", type=int, default=20261128)
+    periodo.add_argument(ap)
     a = ap.parse_args(argv)
+    periodo.apply(a)
     size = a.faixa
 
     df = io.load_clean()
-    df = df[df["Concurso"] <= LAST_SEEN].reset_index(drop=True)
+    df = periodo.filtrar(df).reset_index(drop=True)
     d = io.draws(df)
     n = len(d)
     possible = comb(60, size)

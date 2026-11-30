@@ -13,7 +13,8 @@ Na ordem, com as opções padrão de cada comando:
   6. megasena.ordem analisar     ordem de extração (H5), se a ordem já foi baixada
 
 Tudo num só processo e um passo de cada vez: o pico de RAM é o do passo mais pesado,
-não a soma. Só os concursos 1–3091 entram (os seguintes ficam para o teste de H1).
+não a soma. Só os concursos 1–3091 entram (os seguintes ficam para o teste de H1),
+salvo com --tudo, que vai até o último concurso.
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ import io as _io
 import sys
 import time
 
-from . import ordem, preditiva, prob, repetidas, todas, virada
-from .prob import LAST_SEEN, NAMES, br, one_in, parse_bet, sig
+from . import ordem, periodo, preditiva, prob, repetidas, todas, virada
+from .prob import NAMES, br, one_in, parse_bet, sig
 
 STEPS = [
     ("prob", "Chances da aposta", "python -m megasena.prob {d} --vies"),
@@ -60,7 +61,7 @@ def overview(r: dict, times: dict) -> list[str]:
     """Visão geral: uma ou duas linhas por análise, com os números já calculados."""
     p, bet = r["prob"]["p"], r["prob"]["bet"]
     k = len(bet)
-    L = [f"VISÃO GERAL: {' '.join(f'{x:02d}' for x in bet)} ({k} dezenas), concursos 1–{LAST_SEEN}", ""]
+    L = [f"VISÃO GERAL: {' '.join(f'{x:02d}' for x in bet)} ({k} dezenas), {periodo.rotulo()}", ""]
 
     L.append("Chance em cada concurso (sorteio justo, exato):")
     L.append("   " + "   ".join(f"{NAMES[j]} {one_in(p[j])}" for j in (6, 5, 4)))
@@ -112,7 +113,8 @@ def overview(r: dict, times: dict) -> list[str]:
     o = r.get("ordem", {}).get("h5")
     if o:
         L.append(f"   Ordem de extração (H5, pré-registrada): p = {br(o['p_spearman'], 3)} → "
-                 + ("REJEITA o nulo" if o["p_spearman"] < 0.05 else "não rejeita o acaso"))
+                 + ("REJEITA o nulo" if o["p_spearman"] < 0.05 else "não rejeita o acaso")
+                 + (" [com --tudo: exploratório; o registrado é 1–3091]" if periodo.tudo() else ""))
     elif "ordem" in times:
         L.append("   Ordem de extração (H5): não rodou (rode `python -m megasena.ordem baixar`)")
 
@@ -128,7 +130,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m megasena.geral", description=__doc__.split("\n\n")[0])
     ap.add_argument("dezenas", type=int, nargs="+")
     ap.add_argument("--resumo", action="store_true", help="mostra só a visão geral (as análises rodam igual)")
+    periodo.add_argument(ap)
     a = ap.parse_args(argv)
+    if a.tudo:
+        periodo.usar_tudo()
     try:
         parse_bet(a.dezenas)
     except ValueError as e:
@@ -153,6 +158,8 @@ def main(argv=None) -> int:
             return code
 
     print(("" if a.resumo else f"\n{'=' * 78}\n") + "\n".join(overview(res, times)))
+    if periodo.aviso():
+        print("\n" + periodo.aviso())
     return 0
 
 

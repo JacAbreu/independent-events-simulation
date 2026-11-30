@@ -29,7 +29,7 @@ from math import comb
 import numpy as np
 from scipy import stats
 
-from . import io, theory
+from . import io, periodo, theory
 from .randomness import benjamini_hochberg
 from .simulation import simulate_draws
 
@@ -40,8 +40,8 @@ P4, P5, P6 = (float(theory.p_hits(6, j)) for j in (4, 5, 6))
 
 
 def seen(df):
-    """Só os concursos até 3091: os seguintes ficam para o teste de H1."""
-    return df[df["Concurso"] <= LAST_SEEN].reset_index(drop=True)
+    """Só os concursos até periodo.ultimo() (3091, salvo no modo --tudo)."""
+    return periodo.filtrar(df).reset_index(drop=True)
 
 
 def virada_draws(df=None):
@@ -133,7 +133,9 @@ def main(argv=None, resumo: dict | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m megasena.virada", description=__doc__.split("\n\n")[0])
     ap.add_argument("--reps", type=int, default=100_000, help="conjuntos simulados de 18 sorteios justos")
     ap.add_argument("--seed", type=int, default=20261128)
+    periodo.add_argument(ap)
     a = ap.parse_args(argv)
+    periodo.apply(a)
 
     df = seen(io.load_clean())
     v, d = virada_draws(df)

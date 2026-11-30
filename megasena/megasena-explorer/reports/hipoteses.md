@@ -299,3 +299,17 @@ Os dados de ordem (`dezenasSorteadasOrdemSorteio`, API do portal da Caixa) ainda
     2. Pode ser acaso, já que este teste de cauda inferior não estava registrado e
        foi feito depois de ver os dados.
   - Não usar a ordem de 1–1139 como dado de extração até esclarecer isso com a Caixa.
+
+## Adendo 2026-11-30: modo --tudo e comando do teste de H1
+
+- O plano de H1 não muda: A = 1546–3091, B = 3092–3541, S, 100.000 réplicas, seed
+  20261127, p < 0,05 unilateral; H1a e H1b com α = 0,025. Ele agora roda em
+  `python -m megasena.h1` (`make h1`), que mostra o resultado só com B completo
+  (450 concursos). `--parcial` mostra o parcial, marcado como exploratório.
+- A pedido de quem conduz o projeto, as análises ganharam o modo `--tudo` (até o último
+  concurso). Usá-lo para olhar a frequência das dezenas em B antes do fim do teste
+  compromete H1; a saída avisa. O padrão continua 1–3091.
+- Registro honesto do que já foi visto de B até esta data: o concurso 3092 entrou nos
+  dados com `make atualizar`; o parcial de H1 com esse único concurso foi rodado uma
+  vez ao conferir o comando (S = −21,6, p = 0,71: sem informação com 1 de 450), e o
+  `geral --tudo` foi rodado uma vez para a aposta 03 14 15 32 47 59, ao conferir o modo.

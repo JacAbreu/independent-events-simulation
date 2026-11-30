@@ -22,7 +22,7 @@ import sys
 import numpy as np
 from scipy.special import gammaln, logsumexp
 
-from . import io, theory, weighted
+from . import io, periodo, theory, weighted
 
 LAST_SEEN = 3091
 TAUS = np.arange(1, 3052, 50)          # 1, 51, …, 3051
@@ -34,7 +34,7 @@ NAMES = {4: "quadra", 5: "quina", 6: "sena"}
 
 def seen_draws() -> np.ndarray:
     df = io.load_clean()
-    return io.draws(df[df["Concurso"] <= LAST_SEEN])
+    return io.draws(periodo.filtrar(df))
 
 
 def suffix_counts(d: np.ndarray) -> np.ndarray:
@@ -134,7 +134,9 @@ def main(argv=None, resumo: dict | None = None) -> int:
     ap.add_argument("--amostras", type=int, default=400)
     ap.add_argument("--quadra", action="store_true", help="inclui a quadra mesmo sem o motor Go (lento: ~1 s por amostra); com o Go ela já entra")
     ap.add_argument("--validar", action="store_true", help="roda a calibração do método")
+    periodo.add_argument(ap)
     a = ap.parse_args(argv)
+    periodo.apply(a)
 
     if a.validar:
         v = validate()
@@ -152,7 +154,7 @@ def main(argv=None, resumo: dict | None = None) -> int:
     p_fair, post = posterior(lbf, a.prior_justo)
     out = resumo if resumo is not None else {}
     out.update(p_fair=p_fair, factors={})
-    print(f"O QUE O HISTÓRICO DIZ SOBRE A MÁQUINA ({br(len(d))} sorteios, concursos 1–{LAST_SEEN})")
+    print(f"O QUE O HISTÓRICO DIZ SOBRE A MÁQUINA ({br(len(d))} sorteios, {periodo.rotulo()})")
     for pr in sorted({0.5, 0.9, 0.99, a.prior_justo}):
         pf = posterior(lbf, pr)[0]
         mark = "  ← usado abaixo" if pr == a.prior_justo else ""

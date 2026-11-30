@@ -111,3 +111,16 @@ def test_bayes_block(capsys):
     assert prob.main(["3", "14", "15", "32", "47", "59", "--sims", "10000", "--motor", "python", "--bayes"]) == 0
     out = capsys.readouterr().out
     assert "LEVANDO O HISTÓRICO EM CONTA" in out and "leva a 35%" in out and "(fator 0,96" in out
+
+
+def test_contained_draws_ignore_reserved_contests():
+    """Concursos > 3091 (teste prospectivo de H1) não aparecem, mesmo se já estiverem nos dados."""
+    import numpy as np
+    from megasena import io
+    df = io.load_clean()
+    late = df[df["Concurso"] > prob.LAST_SEEN]
+    if late.empty:
+        pytest.skip("nenhum concurso depois do 3091 nos dados")
+    first = io.draws(late)[0]
+    bet = np.array(sorted({*first.tolist(), next(x for x in range(1, 61) if x not in first)}))
+    assert all(c <= prob.LAST_SEEN for c, _ in prob.contained_draws(bet))

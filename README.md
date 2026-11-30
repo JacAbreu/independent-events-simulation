@@ -106,20 +106,39 @@ Depois de atualizar, **as análises continuam usando só os concursos 1 a 3091, 
 
 ## Uso
 
-Os comandos abaixo analisam só os concursos **1 a 3091**. Os concursos 3092 a 3541 estão
-reservados para o teste confirmatório da hipótese H1.
+**Dois modos de período:**
+
+| Modo | Concursos | Para quê |
+|---|---|---|
+| padrão | **1 a 3091** | o histórico em que a pesquisa foi feita; preserva o teste de H1 |
+| `--tudo` (ou `make ... PERIODO=tudo`) | **1 até o último** | ver tudo o que já foi sorteado; a saída avisa que inclui concursos reservados |
+
+E o teste da hipótese H1 roda à parte, sempre com os trechos registrados (A = 1546–3091, B = 3092–3541):
+
+```bash
+python -m megasena.h1             # ou: make h1. Situação do teste; o resultado sai quando B tiver os 450 concursos
+python -m megasena.h1 --parcial   # o parcial com os concursos de B que já existem (exploratório, NÃO confirmatório)
+```
+
+**Por que existem os dois.** A suspeita sobre a 10 e a 26 nasceu olhando os concursos 1 a 3091; testá-la
+nesses mesmos concursos seria circular. Por isso o teste usa só concursos que ainda não existiam quando a
+hipótese foi registrada. O modo `--tudo` olha esses concursos; usá-lo para estudar a frequência das dezenas
+antes de o teste terminar compromete o teste (as outras análises não afetam H1). Os relatórios das etapas
+3 e 4 não mudam com o modo.
 
 **Tudo de uma vez** (dentro de `megasena/megasena-explorer/`):
 
 ```bash
-make tudo DEZENAS="3 14 15 32 47 59"   # atualiza os dados, regera os relatórios e roda o geral (~2,5 min)
+make tudo DEZENAS="3 14 15 32 47 59"                 # atualiza, regera os relatórios, roda o geral e a situação de H1 (~2,5 min)
+make tudo DEZENAS="3 14 15 32 47 59" PERIODO=tudo   # o mesmo, com o geral até o último concurso
 ```
 
 O `make tudo` roda, em ordem, e para no primeiro erro:
 
 1. `make atualizar`: baixa os concursos novos e regera `data/processed/megasena_limpo.csv` (precisa de internet);
 2. `make relatorios`: regera todos os relatórios, ou seja, `make report` (`reports/etapa3.md`) e `make sim` (`reports/etapa4.md` e `reports/benchmark.md`; o passo mais pesado, ~70 s em todos os núcleos);
-3. `make geral`: todas as análises da aposta e a visão geral.
+3. `make geral`: todas as análises da aposta e a visão geral;
+4. `make h1`: a situação do teste confirmatório de H1.
 
 Ele regrava arquivos versionados em `data/` e `reports/`; confira com `git diff` antes de commitar.
 Mesmo com concursos novos baixados, nenhum desses passos usa os concursos depois do 3091.
@@ -146,6 +165,9 @@ Cada análise também roda sozinha:
 | `python -m megasena.repetidas --faixa 4` | Quadras (ou pares, ternos, quinas) que mais se repetiram, comparadas com históricos simulados |
 | `python -m megasena.virada` | Padrões nos sorteios da Mega da Virada e na popularidade das combinações |
 | `python -m megasena.ordem baixar\|conferir\|analisar` | Ordem de extração das dezenas (API da Caixa) e o teste H5 |
+| `python -m megasena.apostas escolher` | 20 apostas pelos critérios da pesquisa: espalhadas (mais prêmios menores), pouco populares (menos rateio) e inclinadas para o viés hipotético, comparadas com 20 aleatórias |
+| `python -m megasena.apostas quadras` | Montagens de 20 apostas a partir das quadras que mais saíram, comparadas entre si |
+| `python -m megasena.apostas avaliar "02 10 13 27 41 53/04 18 21 35 37 38"` | As mesmas medidas para as suas apostas: sena exata (justa e com viés) e chance de quadra ou quina em alguma delas |
 
 Dados e relatórios, um de cada vez:
 

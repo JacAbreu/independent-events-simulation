@@ -27,7 +27,7 @@ import sys
 import numpy as np
 from scipy import stats
 
-from . import bayes, io, megasim, power, theory, weighted
+from . import bayes, io, megasim, periodo, power, theory, weighted
 from .randomness import wilson_ci
 from .simulation import simulate_draws
 
@@ -71,7 +71,7 @@ def historical_hits(bet: np.ndarray, exclude=()) -> tuple[np.ndarray, int]:
     if isinstance(exclude, int):
         exclude = (exclude,)
     df = io.load_clean()
-    df = df[(df["Concurso"] <= LAST_SEEN) & ~df["Concurso"].isin(list(exclude))]
+    df = df[(df["Concurso"] <= periodo.ultimo()) & ~df["Concurso"].isin(list(exclude))]
     d = io.draws(df)
     return np.bincount(np.isin(d, bet).sum(axis=1), minlength=7), len(d)
 
@@ -79,6 +79,7 @@ def historical_hits(bet: np.ndarray, exclude=()) -> tuple[np.ndarray, int]:
 def contained_draws(bet: np.ndarray) -> list[tuple[int, str]]:
     """Concursos cuja combinação sorteada está inteira dentro da aposta."""
     df = io.load_clean()
+    df = periodo.filtrar(df)
     inside = np.isin(io.draws(df), bet).all(axis=1)
     return list(zip(df.loc[inside, "Concurso"].astype(int), df.loc[inside, "Data do Sorteio"]))
 
@@ -90,7 +91,7 @@ def matching_draws(bet: np.ndarray, min_hits: int = 4, exclude=()) -> list[dict]
     do maior acerto para o menor e, dentro de cada faixa, em ordem de concurso.
     """
     df = io.load_clean()
-    df = df[(df["Concurso"] <= LAST_SEEN) & ~df["Concurso"].isin(list(exclude))]
+    df = df[(df["Concurso"] <= periodo.ultimo()) & ~df["Concurso"].isin(list(exclude))]
     d = io.draws(df)
     inside = np.isin(d, bet)
     hits = inside.sum(axis=1)
@@ -121,13 +122,13 @@ def bias_weights(seed: int) -> np.ndarray:
     A calibração leva ~2,5 s; o resultado (60 números) fica guardado na memória do
     processo, para o megasena.geral não calibrar duas vezes.
     """
-    return _bias_weights(seed).copy()
+    return _bias_weights(seed, periodo.ultimo()).copy()
 
 
 @functools.lru_cache(maxsize=4)
-def _bias_weights(seed: int) -> np.ndarray:
+def _bias_weights(seed: int, last: int) -> np.ndarray:
     df = io.load_clean()
-    d = io.draws(df[(df["Concurso"] > 1545) & (df["Concurso"] <= LAST_SEEN)])
+    d = io.draws(df[(df["Concurso"] > periodo.SPLIT) & (df["Concurso"] <= last)])
     return power.calibrate_weights(bayes.fit(d).posterior_mean(), seed=seed)
 
 
@@ -159,7 +160,7 @@ def sim_cell(count: int, n: int) -> str:
 def draws_per_year() -> tuple[int, int]:
     """(ano, nº de sorteios) do último ano completo nos dados vistos."""
     df = io.load_clean()
-    df = df[df["Concurso"] <= LAST_SEEN]
+    df = periodo.filtrar(df)
     year = int(df["data"].dt.year.max()) - 1
     return year, int((df["data"].dt.year == year).sum())
 
@@ -177,7 +178,7 @@ MAX_LISTED = 15  # quadras listadas sem --todas (quinas e senas sempre aparecem 
 def print_history(bet: np.ndarray, origin: list[tuple[int, str]], show_all: bool) -> None:
     """Bloco "seus números já saíram?": sorteios com 4, 5 ou 6 dezenas em comum."""
     df = io.load_clean()
-    seen = df[df["Concurso"] <= LAST_SEEN]
+    seen = periodo.filtrar(df)
     print("\nSEUS NÚMEROS JÁ SAÍRAM EM ALGUM SORTEIO?")
     print(f"   Procurei nos {br(len(seen))} sorteios realizados ({seen['Data do Sorteio'].iloc[0]} a "
           f"{seen['Data do Sorteio'].iloc[-1]}). A ordem das dezenas não importa.")
@@ -224,7 +225,9 @@ def main(argv=None, resumo: dict | None = None) -> int:
                     help="inclui a chance levando o histórico em conta (modelo M4, megasena.preditiva)")
     ap.add_argument("--historico", action="store_true",
                     help="mostra só se os números já saíram em algum sorteio (sem chances nem simulação)")
+    periodo.add_argument(ap)
     a = ap.parse_args(argv)
+    periodo.apply(a)
     try:
         if a.concurso is not None:
             if a.dezenas:

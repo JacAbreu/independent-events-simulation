@@ -5,7 +5,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: setup data atualizar geral relatorios tudo test test-fast go sim report lock
+.PHONY: setup data atualizar geral h1 relatorios tudo test test-fast go sim report lock
 
 setup:  ## prepara o ambiente: cria o venv (se faltar), instala o pacote e compila o Go
 	@command -v python3 >/dev/null || { echo "instale o Python 3.12+"; exit 1; }
@@ -26,17 +26,25 @@ atualizar:  ## baixa os resultados novos da Caixa (planilha oficial ou API) e re
 	$(PY) -m megasena.atualizar
 
 DEZENAS ?= 3 14 15 32 47 59
-geral: go  ## roda todas as análises para uma aposta e mostra a visão geral (~12 s): make geral DEZENAS="..."
+# PERIODO=tudo: as análises vão até o último concurso (padrão: 1–3091, ver megasena.periodo)
+ifeq ($(PERIODO),tudo)
+export MEGASENA_PERIODO = tudo
+endif
+geral: go  ## roda todas as análises para uma aposta e mostra a visão geral (~12 s): make geral DEZENAS="..." [PERIODO=tudo]
 	$(PY) -m megasena.geral $(DEZENAS)
+
+h1:  ## teste confirmatório de H1 (concursos 3092–3541): situação e, com B completo, o resultado
+	$(PY) -m megasena.h1
 
 relatorios: go  ## regera todos os relatórios (etapa3, etapa4, benchmark), sem baixar nada (~2 min)
 	$(MAKE) report
 	$(MAKE) sim
 
-tudo: go  ## atualiza os dados, regera os relatórios e roda o geral (~2,5 min): make tudo DEZENAS="..."
+tudo: go  ## atualiza os dados, regera os relatórios, roda o geral e a situação de H1 (~2,5 min): make tudo DEZENAS="..."
 	$(MAKE) atualizar
 	$(MAKE) relatorios
 	$(MAKE) geral DEZENAS="$(DEZENAS)"
+	$(MAKE) h1
 
 test: go  ## todos os testes (inclui Monte Carlo, ~1 min)
 	cd python && $(PY) -m pytest -q
