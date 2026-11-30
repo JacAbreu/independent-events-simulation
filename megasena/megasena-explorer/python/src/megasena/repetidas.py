@@ -99,7 +99,8 @@ def br(x: float, nd: int = 0) -> str:
     return t.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def main(argv=None) -> int:
+def main(argv=None, resumo: dict | None = None) -> int:
+    """`resumo`, se dado, recebe os números principais (usado por megasena.geral)."""
     ap = argparse.ArgumentParser(prog="python -m megasena.repetidas", description=__doc__.split("\n\n")[0])
     ap.add_argument("--faixa", type=int, choices=[2, 3, 4, 5], default=4,
                     help="tamanho do grupo: 2 pares, 3 ternos, 4 quadras (padrão), 5 quinas")
@@ -165,6 +166,8 @@ def main(argv=None) -> int:
     print(f"   {PLURAL[size].capitalize()} com {mx} vezes ou mais: {n_top_obs} "
           f"(ao acaso, média {br(n_top_null.mean(), 1)}); chance de {n_top_obs} ou mais: "
           f"{br(100 * p_top)}%  → {'normal para o acaso' if p_top >= 0.05 else 'INCOMUM para o acaso'}")
+    if resumo is not None:
+        resumo.update(size=size, max=mx, n_tied=n_tied, p_max=p_max, n_top=n_top_obs, p_top=p_top)
     print("   (Exploratório: são 4 faixas × 2 perguntas olhadas depois de ver os dados; entre 8")
     print("   testes, um 'incomum' a 5% aparece por acaso em cerca de 1 de cada 3 vezes.)")
     which = (f"essas {PLURAL[size]}" if fem else f"esses {PLURAL[size]}") if n_tied > 1 else \

@@ -28,7 +28,12 @@ def test_uniform_theta_gives_factor_one():
     th = np.full((3, 60), 1 / 60)
     for j in (5, 6):
         assert np.allclose(preditiva.bet_factors([3, 14, 15, 32, 47, 59], th, j), 1)
-    assert preditiva.bet_factors(list(range(1, 21)), th, 5) is None  # caro demais
+    big = preditiva.bet_factors(list(range(1, 21)), th, 5)  # 620 mil conjuntos
+    from megasena import weighted
+    if weighted.go_available():
+        assert np.allclose(big, 1, rtol=1e-10)  # o motor Go calcula
+    else:
+        assert big is None  # caro demais em Python
 
 
 def test_cli_runs(capsys):

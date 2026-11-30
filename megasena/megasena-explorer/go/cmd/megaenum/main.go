@@ -3,6 +3,7 @@
 // Uso: megaenum saida.bin < entrada.json
 //
 //	megaenum -vies < pesos.json     ({"weights": [60 pesos], "top": 30})
+//	megaenum -acertos < aposta.json ({"bet": [...], "weights": [[60 pesos], ...], "hits": [6, 5, 4]})
 //
 // Entrada: {"draws": [[d1..d6], ...], "workers": 0, "top": 30}, dezenas crescentes em 1..60.
 // Grava em saida.bin 4 bytes por combinação (q3, q4, q5, q6), na ordem
@@ -26,11 +27,15 @@ type input struct {
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "uso: megaenum saida.bin < entrada.json  |  megaenum -vies < pesos.json")
+		fmt.Fprintln(os.Stderr, "uso: megaenum saida.bin < entrada.json  |  megaenum -vies < pesos.json  |  megaenum -acertos < aposta.json")
 		os.Exit(2)
 	}
-	if os.Args[1] == "-vies" {
+	switch os.Args[1] {
+	case "-vies":
 		bias()
+		return
+	case "-acertos":
+		hits()
 		return
 	}
 	dec := json.NewDecoder(os.Stdin)
@@ -96,6 +101,35 @@ func bias() {
 		Elapsed float64 `json:"elapsed_seconds"`
 		*enum.BiasResult
 	}{"megaenum-vies/1", enum.Total, time.Since(t0).Seconds(), res}
+	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
+		fail(err)
+	}
+}
+
+// hits: P(acertar exatamente h) de uma aposta, para cada vetor de pesos (Plackett-Luce exato).
+func hits() {
+	var in struct {
+		Bet     []int       `json:"bet"`
+		Weights [][]float64 `json:"weights"`
+		Hits    []int       `json:"hits"`
+		Workers int         `json:"workers"`
+	}
+	dec := json.NewDecoder(os.Stdin)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		fail(fmt.Errorf("entrada inválida: %w", err))
+	}
+	t0 := time.Now()
+	p, sets, err := enum.Hits(in.Bet, in.Weights, in.Hits, in.Workers)
+	if err != nil {
+		fail(err)
+	}
+	out := struct {
+		Version string      `json:"version"`
+		Elapsed float64     `json:"elapsed_seconds"`
+		Sets    []int       `json:"sets"`
+		P       [][]float64 `json:"p"`
+	}{"megaenum-acertos/1", time.Since(t0).Seconds(), sets, p}
 	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
 		fail(err)
 	}

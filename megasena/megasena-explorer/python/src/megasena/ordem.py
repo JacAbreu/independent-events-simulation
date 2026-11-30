@@ -8,8 +8,9 @@ Uso:
 A planilha traz as dezenas em ordem crescente. A API do portal
 (servicebus2.caixa.gov.br/portaldeloterias/api/megasena/<n>) traz também
 `dezenasSorteadasOrdemSorteio`. Guardamos a resposta bruta de cada concurso, uma
-linha JSON por concurso, sem editar nada. Só até o concurso 3091: os seguintes
-ficam reservados ao teste prospectivo de H1.
+linha JSON por concurso, sem editar nada. O mesmo arquivo completa a planilha com
+os concursos novos (``megasena.atualizar``). As análises usam só até o concurso
+3091: os seguintes ficam reservados ao teste prospectivo de H1.
 """
 
 from __future__ import annotations
@@ -25,8 +26,21 @@ from . import io
 
 LAST_SEEN = 3091
 URL = "https://servicebus2.caixa.gov.br/portaldeloterias/api/megasena/{}"
-RAW = io.ROOT / "data" / "raw" / "ordem_sorteio.jsonl"
+RAW = io.API_JSONL
 PAUSE = 0.3  # segundos entre requisições, para não sobrecarregar o servidor
+HEADERS = {"User-Agent": "megasena-explorer (estudo estatistico)", "Accept": "application/json"}
+
+
+def fetch(n: int | str = "") -> dict:
+    """Resposta da API para o concurso n (sem n: o último concurso realizado)."""
+    req = urllib.request.Request(URL.format(n), headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def latest() -> int:
+    """Número do último concurso realizado, segundo a API."""
+    return int(fetch()["numero"])
 
 
 def _done() -> set[int]:
@@ -43,10 +57,7 @@ def download(last: int = LAST_SEEN) -> int:
         for i, n in enumerate(todo):
             for attempt in range(5):
                 try:
-                    req = urllib.request.Request(URL.format(n), headers={
-                        "User-Agent": "megasena-explorer (estudo estatistico)", "Accept": "application/json"})
-                    with urllib.request.urlopen(req, timeout=30) as r:
-                        data = json.load(r)
+                    data = fetch(n)
                     break
                 except Exception as e:  # rede instável: espera e tenta de novo
                     if attempt == 4:
@@ -101,18 +112,28 @@ def position_stats(order: np.ndarray) -> dict:
     b = order.ravel() - 1
     n = np.bincount(b, minlength=60)
     mean = np.bincount(b, weights=pos.ravel(), minlength=60) / np.maximum(n, 1)
-    table = np.zeros((60, 6))
-    np.add.at(table, (b, pos.ravel() - 1), 1)
+    # contagem dezena × posição por bincount (np.add.at dava o mesmo, ~10× mais lento)
+    table = np.bincount(b * 6 + pos.ravel() - 1, minlength=360).reshape(60, 6).astype(float)
     return {"n": n, "mean": mean, "table": table}
 
 
+def spearman(x: np.ndarray, y: np.ndarray) -> float:
+    """Correlação de Spearman (postos médios nos empates), sem o custo fixo do scipy.
+
+    Igual a scipy.stats.spearmanr até ~1e-16 (conferido em test_ordem).
+    """
+    from scipy.stats import rankdata
+    rx, ry = rankdata(x), rankdata(y)
+    rx, ry = rx - rx.mean(), ry - ry.mean()
+    return float((rx @ ry) / np.sqrt((rx @ rx) * (ry @ ry)))
+
+
 def h5_statistics(order: np.ndarray) -> dict:
-    from scipy import stats
     st = position_stats(order)
     n, m, t = st["n"], st["mean"], st["table"]
     e = n[:, None] / 6
     return {
-        "spearman": float(stats.spearmanr(n, m).statistic),
+        "spearman": spearman(n, m),
         "global": float((n * (m - 3.5) ** 2).sum() / POS_VAR),
         "chi2_table": float(((t - e) ** 2 / np.where(e > 0, e, 1)).sum()),
         "mean": m,
@@ -152,7 +173,7 @@ def br(x: float, nd: int = 0) -> str:
     return t.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def report_h5(order: np.ndarray, reps: int = 10_000) -> None:
+def report_h5(order: np.ndarray, reps: int = 10_000) -> dict:
     n_draws = len(order)
     res = h5_test(order, reps)
     o = res["obs"]
@@ -173,28 +194,44 @@ def report_h5(order: np.ndarray, reps: int = 10_000) -> None:
     for name in ("10", "26"):
         b = int(name) - 1
         print(f"   Dezena {name}: posição média {br(o['mean'][b], 2)} (p = {br(res['p_ball'][b], 3)})")
+    return res
 
 
-if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "analisar":
+def analyze(resumo: dict | None = None) -> int:
+    """`analisar`: confere a ordem baixada e roda H5 (principal + exploratório)."""
+    if not RAW.exists():
+        print("Arquivo da ordem de extração não encontrado: rode `python -m megasena.ordem baixar`.")
+        return 1
     probs = check()
     if probs:
         print(f"A ordem baixada NÃO confere com a planilha ({len(probs)} divergências); H5 não roda.")
         for p in probs[:20]:
             print("  " + p)
-        sys.exit(1)
+        return 1
     order = load_order()
     print(f"Ordem conferida: {len(order)} concursos, cada um uma permutação das dezenas da planilha.")
-    report_h5(order)
+    res = report_h5(order)
+    if resumo is not None:
+        resumo["h5"] = res
     print("\nEXPLORATÓRIO (declarado no registro): antes e depois da troca de equipamento")
     report_h5(order[:GLOBE_CHANGE - 1], reps=2_000)
     report_h5(order[GLOBE_CHANGE - 1:], reps=2_000)
-    sys.exit(0)
+    return 0
 
-if __name__ == "__main__":
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "conferir"
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    cmd = argv[0] if argv else "conferir"
+    if cmd == "analisar":
+        return analyze()
     if cmd == "baixar":
         print(f"baixados: {download()}")
     probs = check()
     print("confere com a planilha: " + ("sim" if not probs else f"NÃO ({len(probs)} divergências)"))
     for p in probs[:20]:
         print("  " + p)
+    return 0 if not probs else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

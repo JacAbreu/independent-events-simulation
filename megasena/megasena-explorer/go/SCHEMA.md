@@ -108,3 +108,17 @@ Saída: `hist[i]` (nº de combinações com fator em `[i·bin, (i+1)·bin)`, `bi
 última faixa acumula tudo acima de 8), `sum_p` (Σ P(S), tem de dar 1), `above_1`, `max` e
 `min` (as `top` combinações de maior e menor fator, `{numbers, factor}`, empates na ordem
 lexicográfica). Do Python: `megasena.todas.compute_bias(log_w)`, com cache em `data/cache/vies_<hash>.json`.
+
+### megaenum -acertos: chance de acertar h dezenas de uma aposta, com pesos
+
+`megaenum -acertos < aposta.json`, entrada
+`{"bet": [6 a 20 dezenas 1..60], "weights": [[60 pesos > 0], ...], "hits": [6, 5, 4], "workers": 0}`.
+Para cada vetor de pesos e cada h, soma P(S) (a mesma recorrência de `-vies`) sobre os
+C(k,h)·C(60−k,6−h) conjuntos que acertam exatamente h da aposta. Cada célula é somada
+por um único worker, sempre na mesma ordem: o resultado não depende de `workers`.
+
+Saída: `{"version": "megaenum-acertos/1", "elapsed_seconds", "sets": [nº de conjuntos por h],
+"p": [[P(h) por h] por vetor de pesos]}`. Do Python: `megasena.weighted.p_hits_many`, usada
+por `prob --vies` e `preditiva`; sem o Go, ela cai no cálculo em Python (720 ordens por
+conjunto, limite de 300 mil conjuntos em vez de 20 milhões). Concorda com o Python até
+~1e-14 (`tests/test_weighted_go.py`).

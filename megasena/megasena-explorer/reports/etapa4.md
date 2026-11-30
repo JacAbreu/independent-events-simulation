@@ -28,7 +28,7 @@ O motor também é testado contra o modelo ponderado exato (Plackett-Luce) e con
 
 ## 2. Desempenho
 
-NumPy: 1,98 milhões de sorteios/s. Go com 1 worker: 23,0 milhões/s (12×). Go com 8 workers: 78,2 milhões/s (40×). Detalhes em `reports/benchmark.md`.
+NumPy: 1,71 milhões de sorteios/s. Go com 1 worker: 25,6 milhões/s (15×). Go com 8 workers: 79,7 milhões/s (47×). Detalhes em `reports/benchmark.md`.
 
 ## 3. Cenário com viés (hipotético)
 
@@ -58,4 +58,4 @@ O efeito no **valor esperado** depende de preço, rateio e acumulado, que exigem
 
 No mundo justo, quentes, frias e aleatória são equivalentes. No mundo com viés, seguir as quentes sobe a média de 0,5997 para 0,6303 acerto por concurso: um ganho real, mas pequeno, e só existiria se H1 fosse verdadeira.
 
-Tempo total: 71 s.
+Tempo total: 68 s.

@@ -2,7 +2,7 @@
 
 Uso:
     python -m megasena.preditiva 3 14 15 32 47 59
-    python -m megasena.preditiva 3 14 15 32 47 59 --quadra    # inclui a quadra (~6 min)
+    python -m megasena.preditiva 3 14 15 32 47 59 --quadra    # força a quadra sem o Go (~6 min)
     python -m megasena.preditiva --validar                     # calibração do método
 
 Média bayesiana de modelos:
@@ -81,11 +81,14 @@ def sample_theta(d: np.ndarray, post: np.ndarray, n: int, rng) -> tuple[np.ndarr
 
 
 def bet_factors(bet, thetas: np.ndarray, hits: int) -> np.ndarray | None:
-    """P(acertar `hits`) sob cada θ, dividida pela chance no sorteio justo. None se caro demais."""
-    if weighted.n_sets(len(bet), hits) > weighted.MAX_SETS:
+    """P(acertar `hits`) sob cada θ, dividida pela chance no sorteio justo. None se caro demais.
+
+    Cálculo exato no motor Go (megaenum -acertos) se disponível; senão, em Python.
+    """
+    if weighted.n_sets(len(bet), hits) > weighted.max_sets():
         return None
     p0 = float(theory.p_hits(len(bet), hits))
-    return np.array([weighted.p_hits(bet, th, hits) for th in thetas]) / p0
+    return weighted.p_hits_many(bet, thetas, [hits])[:, 0] / p0
 
 
 def p_fair_of(d: np.ndarray, prior_fair: float = 0.5) -> float:
@@ -122,13 +125,14 @@ def sig(x: float, digits: int = 2) -> str:
     return br(x, nd)
 
 
-def main(argv=None) -> int:
+def main(argv=None, resumo: dict | None = None) -> int:
+    """`resumo`, se dado, recebe os números principais (usado por megasena.geral)."""
     ap = argparse.ArgumentParser(prog="python -m megasena.preditiva", description=__doc__.split("\n\n")[0])
     ap.add_argument("dezenas", type=int, nargs="*")
     ap.add_argument("--prior-justo", type=float, default=0.5,
                     help="probabilidade a priori de a máquina ser justa (registrado: 0,5; sensibilidade 0,9 e 0,99)")
     ap.add_argument("--amostras", type=int, default=400)
-    ap.add_argument("--quadra", action="store_true", help="inclui a quadra (lento: ~1 s por amostra)")
+    ap.add_argument("--quadra", action="store_true", help="inclui a quadra mesmo sem o motor Go (lento: ~1 s por amostra); com o Go ela já entra")
     ap.add_argument("--validar", action="store_true", help="roda a calibração do método")
     a = ap.parse_args(argv)
 
@@ -146,6 +150,8 @@ def main(argv=None) -> int:
     d = seen_draws()
     lbf = log_bf(d)
     p_fair, post = posterior(lbf, a.prior_justo)
+    out = resumo if resumo is not None else {}
+    out.update(p_fair=p_fair, factors={})
     print(f"O QUE O HISTÓRICO DIZ SOBRE A MÁQUINA ({br(len(d))} sorteios, concursos 1–{LAST_SEEN})")
     for pr in sorted({0.5, 0.9, 0.99, a.prior_justo}):
         pf = posterior(lbf, pr)[0]
@@ -175,7 +181,8 @@ def main(argv=None) -> int:
     rng = np.random.default_rng(SEED)
     thetas, _ = sample_theta(d, post, a.amostras, rng)
     print(f"\nSUA APOSTA: {' '.join(f'{x:02d}' for x in bet)} ({k} dezenas), {a.amostras} amostras da posterior")
-    for j in ((6, 5, 4) if a.quadra else (6, 5)):
+    with_quadra = a.quadra or weighted.go_available()  # no Go a quadra leva < 1 s
+    for j in ((6, 5, 4) if with_quadra else (6, 5)):
         r = bet_factors(bet, thetas, j)
         p0 = float(theory.p_hits(k, j))
         if r is None:
@@ -183,10 +190,11 @@ def main(argv=None) -> int:
             continue
         lo, hi = np.percentile(r, [5, 95])
         mix = p_fair + (1 - p_fair) * r.mean()
+        out["factors"][j] = mix
         print(f"   {NAMES[j]:6s}: sorteio justo 1 em {br(1 / p0)}; levando o histórico em conta "
               f"1 em {br(1 / (p0 * mix))} (fator {br(mix, 3)})")
         print(f"           se houver viés: fator {br(r.mean(), 3)} (90% entre {br(lo, 2)} e {br(hi, 2)})")
-    if not a.quadra:
+    if not with_quadra:
         print("   (quadra: use --quadra; leva alguns minutos)")
     print("\nFator 1 = o histórico não muda nada. Este modelo é exploratório: as frequências já")
     print("tinham sido vistas. O teste que decide é o de H1, nos concursos 3092–3541.")

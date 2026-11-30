@@ -176,4 +176,4 @@ Cenário: H1 verdadeira com as probabilidades a posteriori de 1546–3091 (9,06%
 | H3 — dependência serial | confirmatório | não rejeitada |
 | Decomposição do walk-forward | exploratório (não pré-registrado) | ganho vem da 26 e da 10 |
 
-Tempo total de execução: 136,4 s.
+Tempo total de execução: 135,6 s.

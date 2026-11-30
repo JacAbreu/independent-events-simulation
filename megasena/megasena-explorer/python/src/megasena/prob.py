@@ -21,6 +21,7 @@ Quantos prêmios uma aposta de mais de 6 dezenas paga em cada faixa é outra con
 from __future__ import annotations
 
 import argparse
+import functools
 import sys
 
 import numpy as np
@@ -115,7 +116,16 @@ def drawn_combination(concurso: int) -> tuple[list[int], str]:
 
 
 def bias_weights(seed: int) -> np.ndarray:
-    """Pesos de sorteio que reproduzem as médias a posteriori de 1546–3091."""
+    """Pesos de sorteio que reproduzem as médias a posteriori de 1546–3091.
+
+    A calibração leva ~2,5 s; o resultado (60 números) fica guardado na memória do
+    processo, para o megasena.geral não calibrar duas vezes.
+    """
+    return _bias_weights(seed).copy()
+
+
+@functools.lru_cache(maxsize=4)
+def _bias_weights(seed: int) -> np.ndarray:
     df = io.load_clean()
     d = io.draws(df[(df["Concurso"] > 1545) & (df["Concurso"] <= LAST_SEEN)])
     return power.calibrate_weights(bayes.fit(d).posterior_mean(), seed=seed)
@@ -196,7 +206,8 @@ def print_history(bet: np.ndarray, origin: list[tuple[int, str]], show_all: bool
 LABEL = {4: "Quadra (4 acertos)", 5: "Quina  (5 acertos)", 6: "Sena   (6 acertos)"}
 
 
-def main(argv=None) -> int:
+def main(argv=None, resumo: dict | None = None) -> int:
+    """`resumo`, se dado, recebe os números principais (usado por megasena.geral)."""
     ap = argparse.ArgumentParser(prog="python -m megasena.prob", description=__doc__.split("\n\n")[0])
     ap.add_argument("dezenas", type=int, nargs="*")
     ap.add_argument("--concurso", type=int, default=None,
@@ -230,6 +241,8 @@ def main(argv=None) -> int:
     k = len(bet)
     p = {j: float(theory.p_hits(k, j)) for j in range(7)}
     year, per_year = draws_per_year()
+    out = resumo if resumo is not None else {}
+    out.update(bet=bet.tolist(), p=p, per_year=per_year, history={}, bias={})
 
     print(f"Sua aposta: {' '.join(f'{x:02d}' for x in bet)} ({k} dezenas)")
     origin = contained_draws(bet)
@@ -285,6 +298,7 @@ def main(argv=None) -> int:
         else:
             ref = f"ao acaso, só 1 em cada {br(1 / exp)} apostas como a sua teria tido uma"
         print(f"   {NAMES[j]:6s}: {times:>8s}  ({ref})  → {verdict}")
+        out["history"][j] = (got, exp, pv)
     if {"quina", "sena"} & set(unusual):
         print("   Se você montou a aposta a partir de um desses sorteios (ex.: trocando uma")
         print("   dezena), essa quina/sena não é acaso: você escolheu a aposta já sabendo o resultado.")
@@ -296,7 +310,9 @@ def main(argv=None) -> int:
         w = np.exp(lw - lw.max())
         print("\n4) CENÁRIO HIPOTÉTICO: e se o leve desvio visto em 2013–2026 fosse real?")
         print("   (Hipótese H1, NÃO confirmada; o teste usa os concursos 3092–3541.)")
-        need_sim = [j for j in (4, 5, 6) if weighted.n_sets(k, j) > weighted.MAX_SETS]
+        need_sim = [j for j in (4, 5, 6) if weighted.n_sets(k, j) > weighted.max_sets()]
+        exact = [j for j in (4, 5, 6) if j not in need_sim]
+        p_exact = dict(zip(exact, weighted.p_hits_many(bet, w, exact)[0])) if exact else {}
         if need_sim:
             # mesmos números aleatórios nos dois cenários (peso igual = uniforme)
             base = count_hits(bet, a.sims, a.seed + 1, np.zeros(60), engine=engine)
@@ -308,7 +324,8 @@ def main(argv=None) -> int:
                     continue
                 r, how = bs[j] / base[j], "simulado"
             else:
-                r, how = weighted.p_hits(bet, w, j) / p[j], "exato"
+                r, how = p_exact[j] / p[j], "exato"
+            out["bias"][j] = r
             print(f"   {NAMES[j]:7s}: chance multiplicada por {br(r, 2)} "
                   f"(1 em {br(1 / (p[j] * r))} em vez de {one_in(p[j])}; {how})")
         print("   Fator perto de 1 = o desvio quase não afeta essa aposta.")

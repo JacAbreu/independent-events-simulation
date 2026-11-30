@@ -163,7 +163,7 @@ def factor_quantiles(hist: np.ndarray, bin_width: float, qs) -> list[float]:
     return [(int(np.searchsorted(cum, q)) + 0.5) * bin_width for q in qs]
 
 
-def print_bias(bias: dict, bet, seed: int) -> None:
+def print_bias(bias: dict, bet, seed: int) -> dict:
     from . import weighted
     hist = np.array(bias["hist"], dtype=np.int64)
     bw = bias["bin"]
@@ -198,6 +198,10 @@ def print_bias(bias: dict, bet, seed: int) -> None:
               f"seriam mais favorecidas que ela.")
     print("\n   Mesmo a mais favorecida continua com chance desprezível, e este ranking não é")
     print("   estratégia de aposta: o viés pode não existir e não considera a divisão do prêmio.")
+    out = {"factor_max": bias["max"][0]["factor"], "factor_min": bias["min"][0]["factor"]}
+    if bet is not None:
+        out.update(factor=fac, more_favored=(above / TOTAL, (above + same_bin) / TOTAL))
+    return out
 
 
 def br(x: float, nd: int = 0) -> str:
@@ -209,7 +213,8 @@ def pct(x: float) -> str:
     return f"{br(100 * x, 2)}%" if x >= 1e-4 else f"{br(100 * x, 5)}%"
 
 
-def main(argv=None) -> int:
+def main(argv=None, resumo: dict | None = None) -> int:
+    """`resumo`, se dado, recebe os números principais (usado por megasena.geral)."""
     ap = argparse.ArgumentParser(prog="python -m megasena.todas", description=__doc__.split("\n\n")[0])
     ap.add_argument("dezenas", type=int, nargs="*")
     ap.add_argument("--top", type=int, default=10, help="quantas combinações campeãs listar por faixa")
@@ -292,9 +297,14 @@ def main(argv=None) -> int:
         print(f"   Em quadras, {br(better)} combinações ({pct(better / TOTAL)}) tiveram mais e "
               f"{br(same)} ({pct(same / TOTAL)}) o mesmo número.")
         print("   Isso descreve o passado. Num sorteio justo, a chance no próximo é a mesma de qualquer outra.")
+        if resumo is not None:
+            resumo.update(hit=hit, more_quadras=better / TOTAL,
+                          quadra_max=meta["champions"]["quadra"]["max"])
     if a.vies:
         from .prob import bias_weights
-        print_bias(compute_bias(bias_weights(a.seed), force=a.refazer), bet, a.seed)
+        info = print_bias(compute_bias(bias_weights(a.seed), force=a.refazer), bet, a.seed)
+        if resumo is not None:
+            resumo.update(info)
     return 0
 
 

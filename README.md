@@ -17,34 +17,124 @@ combinações contra os sorteios já realizados.
 - **Testes de aleatoriedade** com correção para testes múltiplos (Bonferroni e Benjamini-Hochberg) e separação entre análise exploratória e confirmatória.
 - **Hipóteses pré-registradas** em [`reports/hipoteses.md`](megasena/megasena-explorer/reports/hipoteses.md), com data e teste definidos antes de rodar.
 - **Motor Monte Carlo em Go** (`go/cmd/megasim`), paralelo e reproduzível (mesma seed ⇒ mesmo resultado, com qualquer número de threads).
-- **Enumeração completa** (`go/cmd/megaenum`): cada uma das 50.063.860 combinações conferida contra todo o histórico em ~4 s, usando ~30 MB de RAM.
+- **Enumeração completa** (`go/cmd/megaenum`): cada uma das 50.063.860 combinações conferida contra todo o histórico em ~4 s, usando ~30 MB de RAM. O mesmo binário calcula as probabilidades exatas no cenário com viés.
 
 ## Requisitos
 
-- Python ≥ 3.12, com numpy, pandas, scipy, openpyxl e matplotlib (versões travadas em `python/requirements.lock`)
-- Go ≥ 1.27 (só a biblioteca padrão)
+- Python ≥ 3.12 com o módulo `venv` (no Debian/Ubuntu: `sudo apt install python3-venv`)
+- Go ≥ 1.27 (<https://go.dev/dl>); usa só a biblioteca padrão
+- `make` e conexão com a internet na primeira instalação
 - ~250 MB livres em disco para o cache da enumeração (`data/cache/`, fora do git)
 
-## Instalação
+## Preparação do ambiente
 
 O projeto fica em [`megasena/megasena-explorer/`](megasena/megasena-explorer/). Todos os
-comandos abaixo rodam a partir dessa pasta.
+comandos deste README rodam a partir dessa pasta.
+
+**1. Instalar (uma vez só):**
+
+```bash
+git clone https://github.com/JacAbreu/independent-events-simulation.git
+cd independent-events-simulation/megasena/megasena-explorer
+make setup
+```
+
+O `make setup`:
+1. cria um ambiente virtual Python em `~/python-environment/venv`, se ele ainda não existir;
+2. instala o pacote `megasena` nas versões travadas em `python/requirements.lock`;
+3. compila os binários Go (`go/bin/megasim` e `go/bin/megaenum`).
+
+Para usar outra pasta, passe `VENV`, por exemplo `make setup VENV=.venv`. Depois, use
+o mesmo `VENV` nos outros alvos do `make`.
+
+**2. Ativar o ambiente (em cada terminal novo):**
+
+```bash
+source ~/python-environment/venv/bin/activate     # ou: source .venv/bin/activate
+```
+
+Sem ativar, o comando `python` é o do sistema, que não tem o pacote, e aparece o erro
+`No module named megasena`. Também dá para não ativar e chamar o Python do ambiente
+direto: `~/python-environment/venv/bin/python -m megasena.prob ...`.
+
+**3. Conferir:**
+
+```bash
+python -m megasena.prob 3 14 15 32 47 59
+make test-fast   # testes rápidos (~40 s); `make test` roda todos, incluindo Go
+```
+
+## Atualizar os resultados da Caixa
+
+**Onde fica o histórico de resultados.** São três arquivos, todos em `megasena/megasena-explorer/data/`:
+
+| Arquivo | O que é | Como atualizar |
+|---|---|---|
+| `megasena/megasena-explorer/data/raw/Mega-Sena-Resultado-Dataset.xlsx` | planilha oficial da Caixa (fonte principal) | `make atualizar` ou troca manual (abaixo) |
+| `megasena/megasena-explorer/data/raw/ordem_sorteio.jsonl` | respostas da API da Caixa, uma linha por concurso; completa a planilha | `make atualizar` (ou `python -m megasena.ordem baixar`) |
+| `megasena/megasena-explorer/data/processed/megasena_limpo.csv` | **o histórico que todas as análises leem** | **nunca à mão**: é gerado a partir dos dois acima por `make atualizar` ou `make data` |
+
+Ou seja: para atualizar o CSV, atualize as fontes em `data/raw/` e regere o CSV pelo script.
+Editar o CSV direto seria desfeito no próximo `make data` e quebraria o teste que confere o CSV contra o pipeline.
+
+**Automático (recomendado):**
 
 ```bash
 cd megasena/megasena-explorer
-python -m venv ~/python-environment/venv
-~/python-environment/venv/bin/pip install -r python/requirements.lock
-~/python-environment/venv/bin/pip install -e "python/[dev]"
-make go          # compila go/bin/megasim e go/bin/megaenum
-make test        # testes Python e Go
+make atualizar
 ```
 
-O `Makefile` usa `~/python-environment/venv/bin/python`. Para outro interpretador: `make PY=/caminho/python test`.
+O `make atualizar` faz três passos e para, sem alterar nada, se algum deles falhar:
+
+1. Tenta baixar a planilha oficial, do mesmo endereço do link "Download de resultados" do portal. Só troca a planilha atual se a nova passar na validação e repetir exatamente os concursos que a atual já tinha.
+2. Baixa da API pública do portal de loterias os concursos que ainda faltam, até o último realizado. Esse passo existe porque a planilha oficial às vezes fica fora do ar (em 30/11/2026 o servidor respondia "documento não encontrado"). Se a conexão cair, é só rodar de novo: ele continua de onde parou.
+3. Regera `data/processed/megasena_limpo.csv` a partir da planilha, completada pela API nos concursos que ela ainda não tem. Onde as duas fontes têm o mesmo concurso, elas precisam concordar; a conversão da API foi conferida nos 3.091 concursos e bateu em todas as colunas.
+
+**Manual**, se preferir a planilha: ela fica **sempre neste caminho e com este nome exato**:
+
+```
+megasena/megasena-explorer/data/raw/Mega-Sena-Resultado-Dataset.xlsx
+```
+
+1. Baixe a planilha na página oficial: <https://loterias.caixa.gov.br/Paginas/Mega-Sena.aspx>, link **"Download de resultados"**.
+2. O arquivo baixado costuma vir como `Mega-Sena.xlsx`. **Renomeie** para `Mega-Sena-Resultado-Dataset.xlsx` e **substitua** o arquivo antigo em `data/raw/`. Não edite a planilha: ela precisa ter a aba `MEGA SENA` como a Caixa publica.
+3. Rode `make data`. Ele confere os dados antes de gravar: nenhum concurso faltando ou repetido, dezenas entre 1 e 60 e distintas, datas em ordem. Se algo falhar, ele para e não altera nada.
+
+O resultado vai para `data/processed/megasena_limpo.csv`, que **nunca deve ser editado à mão**.
+
+Depois de atualizar, **as análises continuam usando só os concursos 1 a 3091, de propósito**. Os concursos 3092 a 3541 estão reservados para o teste confirmatório da hipótese H1 ([`reports/hipoteses.md`](megasena/megasena-explorer/reports/hipoteses.md)). Analisar esses concursos antes do teste invalidaria o teste.
 
 ## Uso
 
 Os comandos abaixo analisam só os concursos **1 a 3091**. Os concursos 3092 a 3541 estão
 reservados para o teste confirmatório da hipótese H1.
+
+**Tudo de uma vez** (dentro de `megasena/megasena-explorer/`):
+
+```bash
+make tudo DEZENAS="3 14 15 32 47 59"   # atualiza os dados, regera os relatórios e roda o geral (~2,5 min)
+```
+
+O `make tudo` roda, em ordem, e para no primeiro erro:
+
+1. `make atualizar`: baixa os concursos novos e regera `data/processed/megasena_limpo.csv` (precisa de internet);
+2. `make relatorios`: regera todos os relatórios, ou seja, `make report` (`reports/etapa3.md`) e `make sim` (`reports/etapa4.md` e `reports/benchmark.md`; o passo mais pesado, ~70 s em todos os núcleos);
+3. `make geral`: todas as análises da aposta e a visão geral.
+
+Ele regrava arquivos versionados em `data/` e `reports/`; confira com `git diff` antes de commitar.
+Mesmo com concursos novos baixados, nenhum desses passos usa os concursos depois do 3091.
+
+Só as análises da aposta, sem baixar nada nem mexer em relatórios:
+
+```bash
+python -m megasena.geral 3 14 15 32 47 59            # as análises da tabela abaixo e, no fim, uma visão geral (~12 s)
+python -m megasena.geral 3 14 15 32 47 59 --resumo   # só a visão geral
+make geral DEZENAS="3 14 15 32 47 59"                # o mesmo, pelo make
+```
+
+O `geral` não baixa nada: do `ordem` ele roda só o `analisar` (o `baixar` e o `conferir` acessam a API da Caixa).
+
+Cada análise também roda sozinha:
 
 | Comando | O que responde |
 |---|---|
@@ -57,10 +147,12 @@ reservados para o teste confirmatório da hipótese H1.
 | `python -m megasena.virada` | Padrões nos sorteios da Mega da Virada e na popularidade das combinações |
 | `python -m megasena.ordem baixar\|conferir\|analisar` | Ordem de extração das dezenas (API da Caixa) e o teste H5 |
 
-Relatórios gerados por script:
+Dados e relatórios, um de cada vez:
 
 ```bash
-make data     # data/processed/ a partir de data/raw/
+make atualizar  # baixa os resultados novos e regera data/processed/
+make relatorios # todos os relatórios de uma vez (report + sim), sem baixar nada
+make data       # só regera data/processed/ a partir de data/raw/
 make report   # reports/etapa3.md (testes de aleatoriedade)
 make sim      # reports/etapa4.md e reports/benchmark.md (motor Go)
 ```
@@ -80,7 +172,7 @@ Dentro de `megasena/megasena-explorer/`:
 
 ```
 data/raw/            dados originais da Caixa (não editar)
-data/processed/      dados limpos, gerados por `make data`
+data/processed/      dados limpos, gerados por `make data` / `make atualizar` (não editar)
 data/cache/          cache da enumeração (fora do git, refeito por script)
 python/src/megasena/ análises, modelos e linha de comando
 python/tests/        testes pytest
@@ -97,8 +189,8 @@ reports/             relatórios, hipóteses registradas e regras oficiais
 
 ## Dados
 
-- **Resultados:** planilha oficial da Caixa ("Download de resultados" em <https://loterias.caixa.gov.br/Paginas/Mega-Sena.aspx>), concursos 1 (11/03/1996) a 3091 (26/11/2026).
-- **Ordem de extração:** API pública do portal de loterias da Caixa.
+- **Resultados:** planilha oficial da Caixa ("Download de resultados" em <https://loterias.caixa.gov.br/Paginas/Mega-Sena.aspx>), concursos 1 (11/03/1996) a 3091 (26/11/2026). Fica em `data/raw/Mega-Sena-Resultado-Dataset.xlsx`; para trazer concursos novos, veja [Atualizar os resultados da Caixa](#atualizar-os-resultados-da-caixa).
+- **API pública do portal de loterias da Caixa:** respostas brutas, uma por concurso, em `data/raw/ordem_sorteio.jsonl`. Dão a ordem de extração das dezenas e completam a planilha com os concursos que ela ainda não tem.
 
 Os dados são da Caixa Econômica Federal e não estão cobertos pela licença deste projeto. "Mega-Sena" é marca da Caixa. Este projeto não tem vínculo com ela.
 

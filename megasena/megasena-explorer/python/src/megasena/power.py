@@ -45,9 +45,21 @@ def simulated_power_single(n: int, p1: float, alpha: float, reps: int, seed: int
 
 
 def gumbel_weighted_draws(n: int, log_w: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """n sorteios de 6 sem reposição com pesos (truque de Gumbel-top-k), dezenas 1..60."""
-    keys = log_w + rng.gumbel(size=(n, 60))
-    return np.argpartition(-keys, 6, axis=1)[:, :6] + 1
+    """n sorteios de 6 sem reposição com pesos (truque de Gumbel-top-k), dezenas 1..60.
+
+    Em blocos de GUMBEL_CHUNK sorteios: a matriz de chaves n×60 inteira ocuparia
+    ~1 GB com n = 2 milhões. O gerador produz a mesma sequência com ou sem blocos,
+    então o resultado é idêntico.
+    """
+    out = np.empty((n, 6), dtype=np.intp)
+    for s in range(0, n, GUMBEL_CHUNK):
+        m = min(GUMBEL_CHUNK, n - s)
+        keys = log_w + rng.gumbel(size=(m, 60))
+        out[s:s + m] = np.argpartition(-keys, 6, axis=1)[:, :6] + 1
+    return out
+
+
+GUMBEL_CHUNK = 10_000
 
 
 def calibrate_weights(target: np.ndarray, seed: int, n: int = 200_000, iters: int = 6) -> np.ndarray:

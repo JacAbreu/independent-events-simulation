@@ -33,12 +33,19 @@ from . import io, theory
 from .randomness import benjamini_hochberg
 from .simulation import simulate_draws
 
+LAST_SEEN = 3091  # concursos > 3091 reservados ao teste prospectivo de H1
+
 DATE_MAX = 31  # dezenas que podem ser dia do mês
 P4, P5, P6 = (float(theory.p_hits(6, j)) for j in (4, 5, 6))
 
 
+def seen(df):
+    """Só os concursos até 3091: os seguintes ficam para o teste de H1."""
+    return df[df["Concurso"] <= LAST_SEEN].reset_index(drop=True)
+
+
 def virada_draws(df=None):
-    df = io.load_clean() if df is None else df
+    df = seen(io.load_clean()) if df is None else df
     v = df[df["virada"]].reset_index(drop=True)
     return v, io.draws(v)
 
@@ -63,14 +70,18 @@ def statistics(d: np.ndarray) -> dict[str, np.ndarray]:
     }
 
 
+SIM_CHUNK = 5_000  # conjuntos simulados por bloco (~45 MB); o resultado não depende do bloco
 UPPER_ONLY = {"qui² das frequências", "maior frequência de uma dezena"}
 
 
 def draw_tests(d: np.ndarray, reps: int, seed: int) -> list[dict]:
     """Compara cada estatística com `reps` conjuntos de len(d) sorteios justos."""
     rng = np.random.default_rng(seed)
-    sims = np.sort(simulate_draws(reps * len(d), rng), axis=1).reshape(reps, len(d), 6)
-    obs, null = statistics(d), statistics(sims)
+    obs, parts = statistics(d), []
+    for start in range(0, reps, SIM_CHUNK):  # em blocos: 100 mil conjuntos de uma vez = 1,8 GB
+        m = min(SIM_CHUNK, reps - start)
+        parts.append(statistics(np.sort(simulate_draws(m * len(d), rng), axis=1).reshape(m, len(d), 6)))
+    null = {name: np.concatenate([p[name] for p in parts]) for name in obs}
     rows = []
     for name, t in obs.items():
         t = float(t)
@@ -117,13 +128,14 @@ def min_detectable_bias(n_draws: int, alpha: float = 0.05 / 60, power: float = 0
     return float(p)
 
 
-def main(argv=None) -> int:
+def main(argv=None, resumo: dict | None = None) -> int:
+    """`resumo`, se dado, recebe os números principais (usado por megasena.geral)."""
     ap = argparse.ArgumentParser(prog="python -m megasena.virada", description=__doc__.split("\n\n")[0])
     ap.add_argument("--reps", type=int, default=100_000, help="conjuntos simulados de 18 sorteios justos")
     ap.add_argument("--seed", type=int, default=20261128)
     a = ap.parse_args(argv)
 
-    df = io.load_clean()
+    df = seen(io.load_clean())
     v, d = virada_draws(df)
     n = len(d)
     print(f"MEGA DA VIRADA: {n} edições ({v['Data do Sorteio'].iloc[0]} a {v['Data do Sorteio'].iloc[-1]})")
@@ -163,6 +175,8 @@ def main(argv=None) -> int:
         print(f"   {labels[r['nome']]:45s} {f(r['observado']):>7s} {f(r['media_acaso']):>7s} "
               f"{f(lo) + ' a ' + f(hi):>14s} {br(r['p'], 2):>5s} {br(r['q'], 2):>6s}")
     flagged = [r["nome"] for r in rows if r["q"] < 0.05]
+    if resumo is not None:
+        resumo.update(n=n, flagged=[labels[f] for f in flagged], min_q=min(r["q"] for r in rows))
     if flagged:
         print(f"   Depois da correção BH, fogem do acaso: {', '.join(flagged)}.")
     else:
@@ -190,6 +204,8 @@ def main(argv=None) -> int:
     rho, prho = stats.spearmanr(pv["ate_31"], pv["indice_quina"])
     print(f"\n   Dezenas até {DATE_MAX} × índice da quina, nas Viradas: Spearman {br(rho, 2)} (p = {br(prho, 3)}).")
     rho_r, prho_r = stats.spearmanr(regular["ate_31"], regular["indice_quina"])
+    if resumo is not None:
+        resumo.update(spearman_regular=(float(rho_r), float(prho_r)))
     print(f"   O mesmo nos {br(len(regular))} concursos regulares: Spearman {br(rho_r, 2)} "
           f"({'p = ' + br(prho_r, 3) if prho_r >= 0.001 else 'p < 0,001'}).")
     by = regular.groupby("ate_31")["indice_quina"].median()

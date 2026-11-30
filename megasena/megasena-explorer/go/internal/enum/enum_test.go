@@ -189,3 +189,51 @@ func TestBiasUniform(t *testing.T) {
 		t.Fatalf("desempate não é lexicográfico: %v", res.Max[0].Numbers)
 	}
 }
+
+func TestHitsUniformMatchesCombinatorics(t *testing.T) {
+	// Pesos iguais: P(h) = C(k,h)·C(60−k,6−h) / C(60,6). Só h ≥ 2: h = 0 e 1 somam
+	// dezenas de milhões de termos (lento, e o arredondamento acumulado passa de 1e-10).
+	w := make([]float64, N)
+	for i := range w {
+		w[i] = 1
+	}
+	for _, bet := range [][]int{{3, 14, 15, 32, 47, 59}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}} {
+		hs := []int{2, 3, 4, 5, 6}
+		p, sets, err := Hits(bet, [][]float64{w}, hs, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := len(bet)
+		for j, h := range hs {
+			n := binom[k][h] * binom[N-k][6-h]
+			if sets[j] != n {
+				t.Fatalf("k=%d h=%d: %d conjuntos, esperado %d", k, h, sets[j], n)
+			}
+			want := float64(n) / Total
+			if math.Abs(p[0][j]-want) > 1e-10*want {
+				t.Fatalf("k=%d h=%d: %g, esperado %g", k, h, p[0][j], want)
+			}
+		}
+	}
+}
+
+func TestHitsWorkersDeterministic(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 8))
+	ws := make([][]float64, 5)
+	for i := range ws {
+		ws[i] = make([]float64, N)
+		for j := range ws[i] {
+			ws[i][j] = 0.5 + r.Float64()
+		}
+	}
+	bet := []int{2, 9, 17, 33, 41, 58, 60}
+	a, _, _ := Hits(bet, ws, []int{6, 5, 4}, 1)
+	b, _, _ := Hits(bet, ws, []int{6, 5, 4}, 8)
+	for i := range a {
+		for j := range a[i] {
+			if a[i][j] != b[i][j] {
+				t.Fatal("resultado depende do nº de workers")
+			}
+		}
+	}
+}

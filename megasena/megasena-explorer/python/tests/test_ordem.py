@@ -28,3 +28,12 @@ def test_heavy_balls_first_is_detected():
 def test_position_stats_shapes():
     st = ordem.position_stats(np.array([[1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1]]))
     assert st["mean"][0] == 3.5 and st["n"][:6].tolist() == [2] * 6 and st["table"].sum() == 12
+
+
+def test_fast_spearman_matches_scipy():
+    from scipy import stats
+    rng = np.random.default_rng(5)
+    for _ in range(200):
+        x = rng.integers(250, 370, 60)  # frequências, com empates
+        y = rng.random(60) + 3
+        assert abs(ordem.spearman(x, y) - stats.spearmanr(x, y).statistic) < 1e-14

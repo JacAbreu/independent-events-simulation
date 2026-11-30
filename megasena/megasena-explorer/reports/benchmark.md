@@ -4,9 +4,9 @@ Gerado por `python -m megasena.etapa4`. Tarefa: sortear 6 de 60 e contar os acer
 
 | Implementação | Sorteios | Tempo (s) | Milhões de sorteios/s | Relação ao NumPy |
 |---|---|---|---|---|
-| NumPy (vetorizado, 1 processo) | 4.000.000 | 2,02 | 1,98 | 1,0× |
-| Go, 1 worker | 400.000.000 | 17,42 | 22,96 | 11,6× |
-| Go, 8 workers | 400.000.000 | 5,11 | 78,22 | 39,6× |
+| NumPy (vetorizado, 1 processo) | 4.000.000 | 2,34 | 1,71 | 1,0× |
+| Go, 1 worker | 400.000.000 | 15,63 | 25,60 | 15,0× |
+| Go, 8 workers | 400.000.000 | 5,02 | 79,71 | 46,6× |
 
 Máquina:
 
