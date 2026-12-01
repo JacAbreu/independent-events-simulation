@@ -1,0 +1,40 @@
+# megalearn — contrato entre Go e Python
+
+`megalearn gen|eval config.json` (ou `-` para ler da entrada padrão). Campos
+desconhecidos são rejeitados; erros saem em stderr com código 1.
+
+## Arquivo de históricos (`.u64`)
+
+uint64 little-endian, uma bitmask por concurso (bit i = dezena i+1), históricos
+um após o outro: tamanho = `histories × draws × 8` bytes. O Python lê com
+`megalearn.data.read` (memmap). Os concursos reais viram um arquivo com 1 histórico.
+
+## `gen`
+
+```json
+{"seed": 20261201, "histories": 1000, "draws": 3091, "output": "data/synth/s0.u64",
+ "model": {"type": "weighted", "weights": [60 floats], "change_at": 1545}, "workers": 0}
+```
+
+- `model.type`: `uniform` ou `weighted` (Plackett-Luce, o mesmo `draw.Weighted` do megasim).
+  `weights` não são probabilidades de inclusão: use `megalearn.synth.biased_weights`.
+- `change_at`: índice 0-based do primeiro concurso com viés (antes é justo).
+- Reprodutibilidade: o histórico h usa um PCG com seed splitmix64(seed, h); o
+  resultado não depende de `workers`. Cada worker grava na posição fixa do arquivo
+  (RAM ≈ draws × 8 bytes por worker).
+
+Saída: `{"version": "megalearn/1", "config": {...}}`.
+
+## `eval`
+
+```json
+{"input": "data/synth/s0.u64", "draws": 3091, "histories": 1000,
+ "models": [{"name": "bayes_exp", "type": "bayes", "train": 500, "test": 100, "step": 100, "expanding": true}]}
+```
+
+- `type`: `null` (10% sempre) ou `bayes` (média a posteriori beta-binomial, igual a
+  `megasena.bayes.fit_counts`). Walk-forward idêntico a `megasena.forecast.walk_forward`
+  (teste `test_go_matches_explorer_on_real_draws`).
+
+Saída: `scores[modelo][h] = {"delta_log_loss", "delta_brier", "cells"}`, por célula
+(concurso × dezena), positivo = modelo melhor que o nulo.

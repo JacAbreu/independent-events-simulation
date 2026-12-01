@@ -1,0 +1,102 @@
+package history
+
+import (
+	"math/bits"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func gen(t *testing.T, c Config) []uint64 {
+	t.Helper()
+	c.Output = filepath.Join(t.TempDir(), "h.u64")
+	if err := Generate(&c); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := os.Open(c.Output)
+	defer f.Close()
+	var all []uint64
+	for h := range c.Histories {
+		x, err := ReadAt(f, c.Draws, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, x...)
+	}
+	return all
+}
+
+// O resultado não pode depender do número de workers.
+func TestReproducibleAcrossWorkers(t *testing.T) {
+	c := Config{Seed: 7, Histories: 13, Draws: 200, Model: Model{Type: "uniform"}}
+	c.Workers = 1
+	a := gen(t, c)
+	c.Workers = 8
+	b := gen(t, c)
+	for i := range a {
+		if a[i] != b[i] {
+			t.Fatalf("concurso %d difere entre 1 e 8 workers", i)
+		}
+	}
+}
+
+func TestSixBallsAndUniformFrequency(t *testing.T) {
+	all := gen(t, Config{Seed: 1, Histories: 20, Draws: 5000, Model: Model{Type: "uniform"}})
+	var cnt [60]int
+	for _, m := range all {
+		if bits.OnesCount64(m) != 6 || m>>60 != 0 {
+			t.Fatalf("máscara inválida %x", m)
+		}
+		for i := range 60 {
+			cnt[i] += int(m >> uint(i) & 1)
+		}
+	}
+	n := float64(len(all))
+	for i, k := range cnt {
+		// DP de p̂ = sqrt(0,09/n) ≈ 0,00095; tolerância de 5 DP
+		if p := float64(k) / n; p < 0.1-0.0048 || p > 0.1+0.0048 {
+			t.Errorf("dezena %d: p̂ = %.4f", i+1, p)
+		}
+	}
+}
+
+// Com viés a partir de change_at, a dezena 10 (peso 2) só sai mais depois dele.
+func TestChangeAt(t *testing.T) {
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9] = 2
+	c := Config{Seed: 3, Histories: 10, Draws: 4000, Model: Model{Type: "weighted", Weights: w, ChangeAt: 2000}}
+	all := gen(t, c)
+	var before, after int
+	for h := range c.Histories {
+		for t, m := range all[h*c.Draws : (h+1)*c.Draws] {
+			if m>>9&1 == 1 {
+				if t < 2000 {
+					before++
+				} else {
+					after++
+				}
+			}
+		}
+	}
+	pb, pa := float64(before)/20000, float64(after)/20000
+	if pb < 0.09 || pb > 0.11 || pa < 0.17 {
+		t.Errorf("antes %.3f (esperado 0,10), depois %.3f (esperado ≈ 0,19)", pb, pa)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	bad := []Config{
+		{Histories: 0, Draws: 1, Output: "x", Model: Model{Type: "uniform"}},
+		{Histories: 1, Draws: 1, Model: Model{Type: "uniform"}},
+		{Histories: 1, Draws: 1, Output: "x", Model: Model{Type: "weighted", Weights: []float64{1}}},
+		{Histories: 1, Draws: 1, Output: "x", Model: Model{Type: "outro"}},
+	}
+	for i, c := range bad {
+		if c.Validate() == nil {
+			t.Errorf("config %d deveria ser rejeitada", i)
+		}
+	}
+}

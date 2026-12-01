@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "megalearn"
+version = "0.1.0"
+description = "Trilha de aprendizado da Mega-Sena: modelos contra o nulo, com controles sintéticos."
+authors = [{ name = "Jac Abreu" }]
+license = "Apache-2.0"
+requires-python = ">=3.12"
+# "megasena" é o pacote do megasena-explorer, instalado em modo editável pelo `make setup`.
+dependencies = ["megasena", "numpy>=2.4", "scikit-learn>=1.8"]
+
+[project.optional-dependencies]
+dev = ["pytest>=9"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: rodam o motor Go em muitos históricos (segundos)"]
