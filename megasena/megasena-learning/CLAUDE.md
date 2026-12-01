@@ -66,3 +66,13 @@ não conta. Commit antes do sorteio serve de prova de data.
 
 Convenções: identificadores em inglês; comentários, docs e relatórios em português.
 O usuário faz os próprios commits.
+
+## A fazer
+
+- [x] **Vazamento de RAM no boosting:** bug do NumPy 2.4.1, resolvido atualizando para 2.4.6 em 01/12/2026 (ver `docs/numpy-vazamento-unique.md`). Testes: explorer 135 + Go, learning 13 + Go, todos passando.
+- [ ] **Rodar o `make treinar` de novo** com padrões menores para esta máquina (logística 100 históricos, boosting 10, `workers` 4), medindo a RAM antes com uma rodada pequena.
+- [ ] **Palpite com várias apostas (opcional):** `make palpite APOSTAS=20 DEZENAS=6` ou `APOSTAS=2 DEZENAS=9`.
+  - Apostas montadas pelas probabilidades do modelo, com a menor sobreposição possível (reaproveitar `megasena.apostas`).
+  - Grupo de controle aleatório do mesmo tamanho.
+  - Custo virtual pela tabela da Caixa.
+  - No `conferir`: acertos por aposta, a melhor aposta, se algum prêmio saiu, e a comparação entre o modelo e o controle.

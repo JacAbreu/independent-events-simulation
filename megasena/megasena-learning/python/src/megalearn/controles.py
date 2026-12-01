@@ -14,15 +14,12 @@ import argparse
 
 import numpy as np
 
-from . import data, golearn, synth
+from . import data, golearn, models, synth
 
 SEED_S0 = 20261201
 SEED_S1 = 20261202
 CHANGE_AT = 1545  # índice 0-based do concurso 1546
-MODELS = [
-    {"name": "bayes_movel", "type": "bayes", "train": 500, "test": 100, "step": 100, "expanding": False},
-    {"name": "bayes_expansivel", "type": "bayes", "train": 500, "test": 100, "step": 100, "expanding": True},
-]
+MODELS = models.COUNTING
 
 
 def scores(path, histories: int, draws: int) -> dict[str, np.ndarray]:

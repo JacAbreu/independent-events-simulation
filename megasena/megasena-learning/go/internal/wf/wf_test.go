@@ -52,7 +52,7 @@ func TestBayesDetectsStrongBias(t *testing.T) {
 func TestPredictMatchesRunBlocks(t *testing.T) {
 	h := hist(700, nil, 5)
 	sp := Spec{Name: "b", Type: "bayes", Train: 500, Test: 100, Step: 100, Expanding: true}
-	p := Predict(&sp, h[:600])
+	p, _ := Predict(&sp, h[:600])
 	sum := 0.0
 	for _, x := range p {
 		if x <= 0 || x >= 1 {
@@ -63,5 +63,27 @@ func TestPredictMatchesRunBlocks(t *testing.T) {
 	// a média a posteriori encolhe para 0,1 com o mesmo κ: a soma fica em 6
 	if math.Abs(sum-6) > 1e-9 {
 		t.Fatalf("soma %v", sum)
+	}
+}
+
+// No sorteio justo a logística não pode ganhar do nulo de forma relevante, e os
+// coeficientes dos atributos ficam perto de zero; com viés forte ela ganha.
+func TestLogistic(t *testing.T) {
+	sp := Spec{Name: "l", Type: "logistic", Train: 500, Test: 100, Step: 100, Lambda: 1}
+	fair := Run(&sp, hist(1500, nil, 9))
+	if math.Abs(fair.DeltaLogLoss) > 5e-4 || len(fair.Coef) != 8 {
+		t.Fatalf("justo: %+v", fair)
+	}
+	if math.Abs(fair.MeanRank-30.5) > 2 {
+		t.Fatalf("posição média %v", fair.MeanRank)
+	}
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9], w[25] = 1.6, 0.5
+	biased := Run(&sp, hist(1500, w, 9))
+	if biased.DeltaLogLoss <= fair.DeltaLogLoss {
+		t.Fatalf("viés %.2e ≤ justo %.2e", biased.DeltaLogLoss, fair.DeltaLogLoss)
 	}
 }

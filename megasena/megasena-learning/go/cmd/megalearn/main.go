@@ -3,17 +3,21 @@
 //	megalearn gen  config.json   gera históricos sintéticos em arquivo binário
 //	megalearn eval config.json   walk-forward dos modelos de contagem, por histórico
 //	megalearn predict config.json probabilidades do próximo concurso (histórico único)
+//	megalearn features config.json atributos em float32 para os modelos do Python
 package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"math"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"sync"
 
+	"megasena/learning/internal/features"
 	"megasena/learning/internal/history"
 	"megasena/learning/internal/wf"
 )
@@ -85,9 +89,13 @@ func eval(path string) error {
 		return err
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err == nil && st.Size() != int64(c.Histories)*int64(c.Draws)*8 {
-		return fmt.Errorf("eval: %s tem %d bytes, esperava histories×draws×8 = %d",
-			c.Input, st.Size(), int64(c.Histories)*int64(c.Draws)*8)
+	// avalia os `histories` primeiros históricos; o arquivo pode ter mais
+	if st, err := f.Stat(); err == nil {
+		per := int64(c.Draws) * 8
+		if st.Size()%per != 0 || st.Size()/per < int64(c.Histories) {
+			return fmt.Errorf("eval: %s tem %d bytes: não é múltiplo de draws×8 = %d ou tem menos de %d históricos",
+				c.Input, st.Size(), per, c.Histories)
+		}
 	}
 	out := evalOutput{Version: version, Config: c, Scores: map[string][]wf.Score{}}
 	for _, m := range c.Models {
@@ -150,16 +158,66 @@ func predict(path string) error {
 	if err != nil {
 		return err
 	}
-	p := wf.Predict(&c.Model, h)
+	p, coef := wf.Predict(&c.Model, h)
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"version": version, "config": c, "probabilities": p[:]})
+		"version": version, "config": c, "probabilities": p[:], "coef": coef})
+}
+
+type featuresConfig struct {
+	Input     string `json:"input"`
+	Draws     int    `json:"draws"`
+	Histories int    `json:"histories"`
+	Output    string `json:"output"`
+}
+
+// features grava, por histórico, (draws+1) × 60 × NF float32 little-endian:
+// a linha t usa só os concursos anteriores a t.
+func featuresCmd(path string) error {
+	var c featuresConfig
+	if err := readConfig(path, &c); err != nil {
+		return err
+	}
+	if c.Input == "" || c.Output == "" || c.Draws < 1 || c.Histories < 1 {
+		return fmt.Errorf("features: input, output, draws e histories são obrigatórios")
+	}
+	in, err := os.Open(c.Input)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(c.Output)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	buf := make([]byte, (c.Draws+1)*60*features.NF*4)
+	for h := range c.Histories {
+		hist, err := history.ReadAt(in, c.Draws, h)
+		if err != nil {
+			return err
+		}
+		k := 0
+		for _, row := range features.Build(hist) {
+			for i := range row {
+				for _, v := range row[i] {
+					binary.LittleEndian.PutUint32(buf[k:], math.Float32bits(float32(v)))
+					k += 4
+				}
+			}
+		}
+		if _, err := out.Write(buf); err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"version": version, "config": c, "names": features.Names})
 }
 
 func main() {
-	cmds := map[string]func(string) error{"gen": gen, "eval": eval, "predict": predict}
+	cmds := map[string]func(string) error{"gen": gen, "eval": eval, "predict": predict, "features": featuresCmd}
 	run, ok := cmds[os.Args[min(1, len(os.Args)-1)]]
 	if len(os.Args) != 3 || !ok {
-		fmt.Fprintln(os.Stderr, "uso: megalearn gen|eval|predict config.json (ou - para stdin)")
+		fmt.Fprintln(os.Stderr, "uso: megalearn gen|eval|predict|features config.json (ou - para stdin)")
 		os.Exit(2)
 	}
 	if err := run(os.Args[2]); err != nil {

@@ -3,7 +3,7 @@
 Uso:
     python -m megalearn.palpite                 # 6 dezenas para o próximo concurso
     python -m megalearn.palpite --dezenas 8
-    python -m megalearn.palpite --modelo bayes_movel
+    python -m megalearn.palpite --modelo logistica
     python -m megalearn.palpite --minhas "10 35 37 38 45 53/04 18 21 35 37 60"   # registra as suas
 
 O modelo é treinado só com os concursos 1–3091 (congelado): os concursos 3092 em
@@ -15,6 +15,7 @@ fora da amostra. Junto com o palpite do modelo é registrada uma aposta aleatór
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -23,24 +24,28 @@ import numpy as np
 
 from megasena import io
 
-from . import data, golearn, registro
-from .controles import MODELS
+from . import data, golearn, hgb, models, registro
 
 TZ = ZoneInfo("America/Sao_Paulo")
 TRAIN_LAST = data.LAST_SEEN
 SEED_RANDOM = 20261130
 
 
-def model_spec(name: str) -> dict:
-    for m in MODELS:
-        if m["name"] == name:
-            return m
-    raise SystemExit(f"modelo {name!r} não existe; opções: {', '.join(m['name'] for m in MODELS)}")
+def default_model() -> str:
+    """O modelo escolhido pelo último `megalearn.treino` (ou o de contagem, se não houver)."""
+    path = data.ROOT / "reports" / "treino.json"
+    if path.exists():
+        return json.loads(path.read_text())["escolhido"]
+    return "bayes_expansivel"
 
 
 def probabilities(spec: dict, last: int = TRAIN_LAST) -> np.ndarray:
     d = data.real_draws(last)
-    path = data.write(data.SYNTH_DIR / f"real_1_{last}.u64", data.to_masks(d))
+    masks = data.to_masks(d)
+    path = data.write(data.SYNTH_DIR / f"real_1_{last}.u64", masks)
+    if spec["type"] == "hgb":
+        f = hgb.features(path, len(d), 1, data.SYNTH_DIR / f"f_real_1_{last}.f32")
+        return hgb.predict(spec, f[0], masks)
     out = golearn._run("predict", {"input": str(path), "draws": len(d), "model": spec})
     return np.array(out["probabilities"])
 
@@ -113,7 +118,7 @@ def show_user(rec: dict, p: np.ndarray) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m megalearn.palpite", description=__doc__.split("\n\n")[0])
     ap.add_argument("--dezenas", type=int, default=6, help="dezenas no palpite, 6 a 15 (padrão 6)")
-    ap.add_argument("--modelo", default="bayes_expansivel")
+    ap.add_argument("--modelo", help="padrão: o escolhido pelo último `make treinar`")
     ap.add_argument("--concurso", type=int, help="concurso alvo (padrão: o próximo depois do último nos dados)")
     ap.add_argument("--minhas", help='registra as suas apostas, separadas por "/", para conferir depois')
     a = ap.parse_args(argv)
@@ -126,7 +131,7 @@ def main(argv=None) -> int:
         print(f"O concurso {alvo} já foi sorteado (os dados vão até o {last}). "
               "Palpite só vale para concurso futuro.", file=sys.stderr)
         return 1
-    spec = model_spec(a.modelo)
+    spec = models.spec(a.modelo or default_model())
     if a.minhas:
         rec = user_record(alvo, parse_bets(a.minhas), spec, p := probabilities(spec), datetime.now(TZ))
         registro.append(rec)
