@@ -20,6 +20,19 @@ Por isso há dois aprendizados distintos, sempre rodados juntos:
 Leitura do resultado: modelo bate o nulo em R só vale se também não bate em S0;
 modelo não bate em R só é informativo na medida do poder em S1.
 
+### Dois aprendizados e três recortes (desde 01/12/2026)
+
+O treino (`make treinar`) não privilegia o corte de 2013. Os cenários sintéticos formam
+duas famílias, cada uma com o seu modelo vencedor (e o `palpite` registra os dois):
+
+- **Aprendizado do todo:** viés ao longo de toda a história (constante, vários fracos, crescente).
+- **Aprendizado de um ponto em diante:** viés que começa num ponto: sorteado ao acaso em cada histórico,
+  em 2013 (um caso entre outros) ou recente.
+
+Nos concursos reais, os modelos aprendem sempre com todo o passado e são pontuados em três
+recortes, cada um com o seu p contra S0: **total** (501–3091), **desde 2013** (1546–3091) e
+**Mega da Virada** (18 concursos; pouco poder, ver `reports/treino.md`).
+
 ## Divisão Go first
 
 - **Go** (`go/`, módulo `megasena/learning`, workspace `go.work` com o explorer para
@@ -70,7 +83,14 @@ O usuário faz os próprios commits.
 ## A fazer
 
 - [x] **Vazamento de RAM no boosting:** bug do NumPy 2.4.1, resolvido atualizando para 2.4.6 em 01/12/2026 (ver `docs/numpy-vazamento-unique.md`). Testes: explorer 135 + Go, learning 13 + Go, todos passando.
-- [ ] **Rodar o `make treinar` de novo** com padrões menores para esta máquina (logística 100 históricos, boosting 10, `workers` 4), medindo a RAM antes com uma rodada pequena.
+- [x] **`make treinar` com banco de cenários** (01/12/2026): 4 cenários S1, modelos de contagem com janelas 1000/1500 e `bayes_auto`; boosting opcional (`--boosting N`); Go com 4 workers. Pico 180 MB, 225 s de CPU. Resultado em `reports/treino.md`.
+- [x] **Dois aprendizados (todo × de um ponto em diante) e recortes total / desde 2013 / Virada** (01/12/2026). 431 s de CPU, pico 182 MB.
+- [x] **Curva de poder** (`make poder`, `reports/poder.md`, 01/12/2026): 80% de poder só com viés ≥ 14% desde o início; com ponto de mudança desconhecido, nem 15% chega a 80%. O achado real (~11,8%) teria cerca de 30% de poder.
+- [ ] **Correção conjunta dos p-valores nos dados reais** (divergência com White, 2000; ver README, "Embasamento acadêmico", item 13): p do máximo entre modelos e recortes contra S0, ou Holm sobre os 18 p-valores.
+- [ ] **Modelo de ponto de mudança** (lacuna, item 14): média bayesiana sobre os pontos possíveis (como o M4 do explorer) ou BOCPD (Adams e MacKay, 2007).
+- [ ] **Modelo com esquecimento exponencial** (lacuna, item 15, *concept drift*): contagem com pesos que decaem com a idade, em Go.
+- [x] **Custo do treino:** logística agora opcional (`--logistica N`), como o boosting.
+- [ ] **Pré-registrar HL1** em `reports/hipoteses.md` antes de usar 3092–3541: modelos, métrica, correção conjunta com H1.
 - [ ] **Palpite com várias apostas (opcional):** `make palpite APOSTAS=20 DEZENAS=6` ou `APOSTAS=2 DEZENAS=9`.
   - Apostas montadas pelas probabilidades do modelo, com a menor sobreposição possível (reaproveitar `megasena.apostas`).
   - Grupo de controle aleatório do mesmo tamanho.

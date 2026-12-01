@@ -31,12 +31,17 @@ TRAIN_LAST = data.LAST_SEEN
 SEED_RANDOM = 20261130
 
 
-def default_model() -> str:
-    """O modelo escolhido pelo último `megalearn.treino` (ou o de contagem, se não houver)."""
+def default_models() -> dict[str, str]:
+    """Os modelos escolhidos pelo último `megalearn.treino`, um por aprendizado
+    ({"todo": ..., "ponto": ...}); sem treino, o de contagem expansível."""
     path = data.ROOT / "reports" / "treino.json"
     if path.exists():
-        return json.loads(path.read_text())["escolhido"]
-    return "bayes_expansivel"
+        chosen = json.loads(path.read_text())["escolhido"]
+        return chosen if isinstance(chosen, dict) else {"todo": chosen}
+    return {"todo": "bayes_expansivel"}
+
+
+LABEL = {"todo": "aprendizado do todo", "ponto": "aprendizado de um ponto em diante"}
 
 
 def probabilities(spec: dict, last: int = TRAIN_LAST) -> np.ndarray:
@@ -131,36 +136,43 @@ def main(argv=None) -> int:
         print(f"O concurso {alvo} já foi sorteado (os dados vão até o {last}). "
               "Palpite só vale para concurso futuro.", file=sys.stderr)
         return 1
-    spec = models.spec(a.modelo or default_model())
+    chosen = {"escolhido": a.modelo} if a.modelo else default_models()
     if a.minhas:
+        spec = models.spec(next(iter(chosen.values())))
         rec = user_record(alvo, parse_bets(a.minhas), spec, p := probabilities(spec), datetime.now(TZ))
         registro.append(rec)
         show_user(rec, p)
         return 0
-    for r in registro.load():
-        if r.get("tipo") == "usuario":
-            continue
-        if r["concurso"] == alvo and r["modelo"]["name"] == spec["name"] and r["dezenas"] == a.dezenas:
-            print(f"Já existe palpite deste modelo para o concurso {alvo} com {a.dezenas} dezenas "
-                  f"(registrado em {r['criado_em']}): {' '.join(f'{x:02d}' for x in r['aposta_modelo'])}")
-            return 0
-
-    p = probabilities(spec)
-    rec = make_record(alvo, a.dezenas, spec, p, datetime.now(TZ))
-    registro.append(rec)
 
     fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
     pct = lambda x: f"{x:.1%}".replace(".", ",")  # noqa: E731
-    print(f"Palpite para o concurso {alvo} (modelo {spec['name']}, treinado nos concursos 1–{TRAIN_LAST})\n")
-    print(f"  Modelo:     {fmt(rec['aposta_modelo'])}")
-    print("              " + "  ".join(pct(p[x - 1]) for x in rec["aposta_modelo"]))
-    print(f"  Aleatória:  {fmt(rec['aposta_aleatoria'])}   (grupo de controle)\n")
-    print(f"O modelo dá às 60 dezenas de {pct(p.min())} a {pct(p.max())} "
-          "(sorteio justo: 10,0% para todas).")
-    print("Se o sorteio for justo, a chance de acertar é a mesma das duas apostas; o registro serve")
-    print("para medir, com o tempo, se o modelo chega mais perto do que o acaso.\n")
-    print(f"Registrado em {registro.PATH.relative_to(data.ROOT)} às {rec['criado_em']}.")
-    print("Faça commit do arquivo antes do sorteio. Depois: make atualizar (explorer) e python -m megalearn.conferir")
+    print(f"Palpite para o concurso {alvo} (modelos treinados nos concursos 1–{TRAIN_LAST})")
+    done: set[str] = set()
+    for fam, name in chosen.items():
+        if name in done:  # o mesmo modelo venceu os dois aprendizados
+            print(f"\n  [{LABEL.get(fam, fam)}] mesmo modelo acima ({name})")
+            continue
+        done.add(name)
+        spec = models.spec(name)
+        prev = [r for r in registro.load() if r.get("tipo") != "usuario" and r["concurso"] == alvo
+                and r["modelo"]["name"] == name and r["dezenas"] == a.dezenas]
+        if prev:
+            print(f"\n  [{LABEL.get(fam, fam)}] {name}: já registrado em {prev[0]['criado_em']}: "
+                  f"{fmt(prev[0]['aposta_modelo'])}")
+            continue
+        p = probabilities(spec)
+        rec = make_record(alvo, a.dezenas, spec, p, datetime.now(TZ))
+        rec["aprendizado"] = fam
+        registro.append(rec)
+        print(f"\n  [{LABEL.get(fam, fam)}] modelo {name}")
+        print(f"    Modelo:     {fmt(rec['aposta_modelo'])}")
+        print("                " + "  ".join(pct(p[x - 1]) for x in rec["aposta_modelo"]))
+        print(f"    Aleatória:  {fmt(rec['aposta_aleatoria'])}   (grupo de controle)")
+        print(f"    O modelo dá às 60 dezenas de {pct(p.min())} a {pct(p.max())} (sorteio justo: 10,0%).")
+    print("\nSe o sorteio for justo, a chance de acertar é a mesma de qualquer aposta; o registro serve")
+    print("para medir, com o tempo, se algum dos aprendizados chega mais perto do que o acaso.")
+    print(f"Registrado em {registro.PATH.relative_to(data.ROOT)}. Faça commit antes do sorteio;")
+    print("depois: make -C ../megasena-explorer atualizar e make conferir")
     return 0
 
 

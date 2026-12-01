@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"runtime"
 	"sync"
@@ -25,6 +26,12 @@ type Model struct {
 	// ChangeAt é o índice (0-based) do primeiro concurso com viés; antes dele
 	// o sorteio é justo. 0 = viés desde o início.
 	ChangeAt int `json:"change_at,omitempty"`
+	// ChangeRange [a, b): se presente, cada histórico sorteia o seu ponto de
+	// mudança uniformemente em [a, b) (no lugar de ChangeAt), com o próprio gerador.
+	ChangeRange []int `json:"change_range,omitempty"`
+	// Drift: o viés cresce linearmente do ponto de mudança até o último concurso
+	// (peso_t = 1 + (peso − 1)·fração), em vez de entrar de uma vez.
+	Drift bool `json:"drift,omitempty"`
 }
 
 // Config é a entrada de `megalearn gen`.
@@ -50,8 +57,8 @@ func (c *Config) Validate() error {
 	}
 	switch c.Model.Type {
 	case "uniform":
-		if c.Model.Weights != nil {
-			return fmt.Errorf("uniform não aceita weights")
+		if c.Model.Weights != nil || c.Model.ChangeRange != nil || c.Model.Drift {
+			return fmt.Errorf("uniform não aceita weights, change_range nem drift")
 		}
 	case "weighted":
 		if _, err := draw.NewWeighted(c.Model.Weights); err != nil {
@@ -60,21 +67,67 @@ func (c *Config) Validate() error {
 		if c.Model.ChangeAt < 0 || c.Model.ChangeAt >= c.Draws {
 			return fmt.Errorf("change_at fora de 0..draws-1")
 		}
+		if r := c.Model.ChangeRange; r != nil {
+			if len(r) != 2 || r[0] < 0 || r[1] <= r[0] || r[1] > c.Draws {
+				return fmt.Errorf("change_range precisa ser [a, b) com 0 ≤ a < b ≤ draws")
+			}
+		}
 	default:
 		return fmt.Errorf("model.type %q: use uniform ou weighted", c.Model.Type)
 	}
 	return nil
 }
 
-// One gera o histórico h. Depende só de (Seed, h, Draws, Model).
+// ChangePoint devolve o ponto de mudança do histórico h (o mesmo que One usa).
+func ChangePoint(c *Config, h int) int {
+	if r := c.Model.ChangeRange; r != nil {
+		return r[0] + seed.RNG(c.Seed, uint64(h)+1<<32).IntN(r[1]-r[0])
+	}
+	return c.Model.ChangeAt
+}
+
+// drawDrift faz um sorteio Plackett-Luce com pesos 1 + (w−1)·frac.
+func drawDrift(r *rand.Rand, w []float64, frac float64) uint64 {
+	var cur [draw.NBalls]float64
+	rem := 0.0
+	for i, x := range w {
+		cur[i] = 1 + (x-1)*frac
+		rem += cur[i]
+	}
+	var m uint64
+	for k := 0; k < draw.NDrawn; k++ {
+		u := r.Float64() * rem
+		pick := -1
+		for i := range draw.NBalls {
+			if m>>uint(i)&1 == 1 {
+				continue
+			}
+			pick = i
+			u -= cur[i]
+			if u < 0 {
+				break
+			}
+		}
+		m |= 1 << uint(pick)
+		rem -= cur[pick]
+	}
+	return m
+}
+
+// One gera o histórico h. Depende só de (Seed, h, Draws, Model). O ponto de
+// mudança aleatório usa um gerador próprio, então não altera a sequência dos sorteios.
 func One(c *Config, w *draw.Weighted, h int) []uint64 {
 	r := seed.RNG(c.Seed, uint64(h))
+	at := ChangePoint(c, h)
 	out := make([]uint64, c.Draws)
 	for t := range out {
-		if w != nil && t >= c.Model.ChangeAt {
-			out[t] = w.Draw(r)
-		} else {
+		switch {
+		case w == nil || t < at:
 			out[t] = draw.Uniform(r)
+		case c.Model.Drift:
+			out[t] = drawDrift(r, c.Model.Weights, float64(t-at+1)/float64(c.Draws-at))
+		default:
+			out[t] = w.Draw(r)
 		}
 	}
 	return out

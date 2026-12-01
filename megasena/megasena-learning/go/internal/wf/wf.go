@@ -33,6 +33,14 @@ type Spec struct {
 	Step      int     `json:"step"`
 	Expanding bool    `json:"expanding"`
 	Lambda    float64 `json:"lambda,omitempty"` // só logistic: penalidade L2, fixada a priori
+	// Window: só bayes não expansível: concursos usados na estimativa (0 = Train).
+	// Separado de Train para que todos os modelos pontuem os mesmos concursos.
+	Window int `json:"window,omitempty"`
+	// Windows e Val: só bayes_auto. Em cada bloco, cada janela candidata (0 = todo o
+	// passado) é avaliada nos últimos Val concursos antes do bloco, estimando com os
+	// concursos anteriores a eles; a de menor log-loss é usada no bloco.
+	Windows []int `json:"windows,omitempty"`
+	Val     int   `json:"val,omitempty"`
 }
 
 // Validate confere a especificação.
@@ -42,6 +50,18 @@ func (s *Spec) Validate() error {
 	}
 	switch s.Type {
 	case "null", "bayes":
+		if s.Window < 0 {
+			return fmt.Errorf("modelo %s: window negativo", s.Name)
+		}
+	case "bayes_auto":
+		if len(s.Windows) == 0 || s.Val < 1 || s.Val >= s.Train {
+			return fmt.Errorf("modelo %s: bayes_auto exige windows e 1 ≤ val < train", s.Name)
+		}
+		for _, w := range s.Windows {
+			if w < 0 {
+				return fmt.Errorf("modelo %s: janela negativa", s.Name)
+			}
+		}
 	case "logistic":
 		if s.Train <= MinT {
 			return fmt.Errorf("modelo %s: logistic exige train > %d", s.Name, MinT)
@@ -50,7 +70,7 @@ func (s *Spec) Validate() error {
 			return fmt.Errorf("modelo %s: lambda negativo", s.Name)
 		}
 	default:
-		return fmt.Errorf("modelo %s: type %q, use null, bayes ou logistic", s.Name, s.Type)
+		return fmt.Errorf("modelo %s: type %q, use null, bayes, bayes_auto ou logistic", s.Name, s.Type)
 	}
 	if s.Train < 1 || s.Test < 1 || s.Step < 1 {
 		return fmt.Errorf("modelo %s: train, test e step precisam ser ≥ 1", s.Name)
@@ -65,6 +85,9 @@ type Score struct {
 	Cells        int       `json:"cells"`
 	MeanRank     float64   `json:"mean_rank"` // posição média das sorteadas no ranking (acaso: 30,5)
 	Top6Hits     float64   `json:"top6_hits"` // acertos médios das 6 dezenas mais prováveis (acaso: 0,6)
+	MeanWindow   float64   `json:"mean_window,omitempty"` // bayes_auto: janela média escolhida (em concursos)
+	// Segments: as mesmas métricas restritas a subconjuntos de concursos (ex.: desde 2013, Mega da Virada).
+	Segments map[string]Score `json:"segments,omitempty"`
 	Coef         []float64 `json:"coef,omitempty"`
 }
 
@@ -170,10 +193,114 @@ func (s *scorer) result() Score {
 		Cells: s.cells, MeanRank: s.rankSum / float64(6*s.draws), Top6Hits: s.top / float64(s.draws)}
 }
 
-// Run avalia um modelo num histórico de bitmasks.
-func Run(s *Spec, h []uint64) Score {
+// start devolve o início da janela de w concursos que termina em b (w = 0: todo o passado).
+func start(b, w int) int {
+	if w == 0 {
+		return 0
+	}
+	return max(0, b-w)
+}
+
+// window é a janela efetiva de um bayes não expansível.
+func (s *Spec) window() int {
+	if s.Expanding {
+		return 0
+	}
+	if s.Window > 0 {
+		return s.Window
+	}
+	return s.Train
+}
+
+// bayesRange preenche p com a média a posteriori estimada nos concursos [a, b).
+func bayesRange(cum [][nBalls]int32, a, b int, p *[nBalls]float64) {
+	var counts [nBalls]int32
+	for i := range nBalls {
+		counts[i] = cum[b][i] - cum[a][i]
+	}
+	bayesMean(&counts, b-a, p)
+}
+
+// logLoss é a log-loss média (por célula) de p nos concursos [a, b).
+func logLoss(p *[nBalls]float64, h []uint64, a, b int) float64 {
+	var l1, l0 [nBalls]float64
+	for i := range nBalls {
+		l1[i], l0[i] = -math.Log(p[i]), -math.Log(1-p[i])
+	}
+	s := 0.0
+	for t := a; t < b; t++ {
+		for i := range nBalls {
+			if h[t]>>uint(i)&1 == 1 {
+				s += l1[i]
+			} else {
+				s += l0[i]
+			}
+		}
+	}
+	return s
+}
+
+// chooseWindow escolhe, com os dados anteriores a b, a janela de menor log-loss nos
+// últimos s.Val concursos antes de b. Devolve a janela escolhida.
+func chooseWindow(s *Spec, cum [][nBalls]int32, h []uint64, b int) int {
+	v := b - s.Val
+	best, bestLL := s.Windows[0], math.Inf(1)
+	var p [nBalls]float64
+	for _, w := range s.Windows {
+		a := start(v, w)
+		if a >= v {
+			continue
+		}
+		bayesRange(cum, a, v, &p)
+		if ll := logLoss(&p, h, v, b); ll < bestLL-1e-12 {
+			best, bestLL = w, ll
+		}
+	}
+	return best
+}
+
+// Segment é um subconjunto de concursos (Mask[t] = pontuar o concurso t).
+type Segment struct {
+	Name string
+	Mask []bool
+}
+
+// multi pontua o histórico inteiro e, em paralelo, cada segmento.
+type multi struct {
+	all   scorer
+	segs  []Segment
+	parts []scorer
+}
+
+func newMulti(segs []Segment) *multi {
+	return &multi{segs: segs, parts: make([]scorer, len(segs))}
+}
+
+func (m *multi) add(p *[nBalls]float64, mask uint64, t int) {
+	m.all.add(p, mask)
+	for k, sg := range m.segs {
+		if t < len(sg.Mask) && sg.Mask[t] {
+			m.parts[k].add(p, mask)
+		}
+	}
+}
+
+func (m *multi) result() Score {
+	r := m.all.result()
+	if len(m.segs) > 0 {
+		r.Segments = make(map[string]Score, len(m.segs))
+		for k, sg := range m.segs {
+			r.Segments[sg.Name] = m.parts[k].result()
+		}
+	}
+	return r
+}
+
+// Run avalia um modelo num histórico de bitmasks; segs (opcional) restringe a
+// pontuação a subconjuntos de concursos, além do total.
+func Run(s *Spec, h []uint64, segs ...Segment) Score {
 	n := len(h)
-	var sc scorer
+	sc := newMulti(segs)
 	var p [nBalls]float64
 	switch s.Type {
 	case "logistic":
@@ -190,20 +317,35 @@ func Run(s *Spec, h []uint64) Score {
 				for i := range nBalls {
 					p[i] = logit.Prob(beta, f[t][i][:])
 				}
-				sc.add(&p, h[t])
+				sc.add(&p, h[t], t)
 			}
 		}
 		r := sc.result()
 		r.Coef = beta
 		return r
+	case "bayes_auto":
+		cum := cumCounts(h)
+		wsum, blocks := 0.0, 0
+		for st := 0; st < n-s.Train; st += s.Step {
+			b := st + s.Train
+			c := min(b+s.Test, n)
+			w := chooseWindow(s, cum, h, b)
+			a := start(b, w)
+			bayesRange(cum, a, b, &p)
+			wsum += float64(b - a)
+			blocks++
+			for t := b; t < c; t++ {
+				sc.add(&p, h[t], t)
+			}
+		}
+		r := sc.result()
+		if blocks > 0 {
+			r.MeanWindow = wsum / float64(blocks)
+		}
+		return r
 	default:
 		cum := cumCounts(h)
-		var counts [nBalls]int32
 		for st := 0; st < n-s.Train; st += s.Step {
-			a := st
-			if s.Expanding {
-				a = 0
-			}
 			b := st + s.Train
 			c := min(b+s.Test, n)
 			if s.Type == "null" {
@@ -211,13 +353,10 @@ func Run(s *Spec, h []uint64) Score {
 					p[i] = p0
 				}
 			} else {
-				for i := range nBalls {
-					counts[i] = cum[b][i] - cum[a][i]
-				}
-				bayesMean(&counts, b-a, &p)
+				bayesRange(cum, start(b, s.window()), b, &p)
 			}
 			for t := b; t < c; t++ {
-				sc.add(&p, h[t])
+				sc.add(&p, h[t], t)
 			}
 		}
 		return sc.result()
@@ -241,16 +380,13 @@ func Predict(s *Spec, h []uint64) ([nBalls]float64, []float64) {
 		}
 		return p, beta
 	case s.Type == "bayes" && len(h) > 0:
-		a := 0
-		if !s.Expanding && len(h) > s.Train {
-			a = len(h) - s.Train
-		}
 		cum := cumCounts(h)
-		var counts [nBalls]int32
-		for i := range nBalls {
-			counts[i] = cum[len(h)][i] - cum[a][i]
-		}
-		bayesMean(&counts, len(h)-a, &p)
+		bayesRange(cum, start(len(h), s.window()), len(h), &p)
+		return p, nil
+	case s.Type == "bayes_auto" && len(h) > s.Val:
+		cum := cumCounts(h)
+		w := chooseWindow(s, cum, h, len(h))
+		bayesRange(cum, start(len(h), w), len(h), &p)
 		return p, nil
 	}
 	for i := range p {

@@ -30,6 +30,8 @@ type evalConfig struct {
 	Histories int       `json:"histories"`
 	Models    []wf.Spec `json:"models"`
 	Workers   int       `json:"workers,omitempty"`
+	// Segments: nome → índices 0-based dos concursos a pontuar à parte (os mesmos em todo histórico).
+	Segments map[string][]int `json:"segments,omitempty"`
 }
 
 type evalOutput struct {
@@ -84,6 +86,17 @@ func eval(path string) error {
 	if c.Workers <= 0 {
 		c.Workers = runtime.NumCPU()
 	}
+	var segs []wf.Segment
+	for name, idx := range c.Segments {
+		mask := make([]bool, c.Draws)
+		for _, t := range idx {
+			if t < 0 || t >= c.Draws {
+				return fmt.Errorf("eval: segmento %s: índice %d fora de 0..draws-1", name, t)
+			}
+			mask[t] = true
+		}
+		segs = append(segs, wf.Segment{Name: name, Mask: mask})
+	}
 	f, err := os.Open(c.Input)
 	if err != nil {
 		return err
@@ -115,7 +128,7 @@ func eval(path string) error {
 					return
 				}
 				for i := range c.Models {
-					out.Scores[c.Models[i].Name][h] = wf.Run(&c.Models[i], hist)
+					out.Scores[c.Models[i].Name][h] = wf.Run(&c.Models[i], hist, segs...)
 				}
 			}
 		}()

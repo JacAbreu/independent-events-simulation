@@ -100,3 +100,51 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// Ponto de mudança aleatório: cada histórico tem o seu, dentro do intervalo.
+func TestChangeRange(t *testing.T) {
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9] = 3
+	c := Config{Seed: 5, Histories: 30, Draws: 1000,
+		Model: Model{Type: "weighted", Weights: w, ChangeRange: []int{200, 800}}}
+	seen := map[int]bool{}
+	for h := range c.Histories {
+		at := ChangePoint(&c, h)
+		if at < 200 || at >= 800 {
+			t.Fatalf("histórico %d: mudança em %d", h, at)
+		}
+		seen[at] = true
+	}
+	if len(seen) < 20 {
+		t.Fatalf("pontos de mudança pouco variados: %d distintos", len(seen))
+	}
+}
+
+// Deriva: a dezena com peso maior sai cada vez mais ao longo do histórico.
+func TestDrift(t *testing.T) {
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9] = 3
+	c := Config{Seed: 6, Histories: 20, Draws: 3000, Model: Model{Type: "weighted", Weights: w, Drift: true}}
+	all := gen(t, c)
+	var first, last int
+	for h := range c.Histories {
+		for t, m := range all[h*c.Draws : (h+1)*c.Draws] {
+			if m>>9&1 == 1 {
+				if t < 1000 {
+					first++
+				} else if t >= 2000 {
+					last++
+				}
+			}
+		}
+	}
+	if pf, pl := float64(first)/20000, float64(last)/20000; !(pf < 0.15 && pl > 0.2) {
+		t.Fatalf("terço inicial %.3f, terço final %.3f", pf, pl)
+	}
+}

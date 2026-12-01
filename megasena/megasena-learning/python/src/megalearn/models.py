@@ -3,9 +3,14 @@
 Ordem = da mais simples para a mais complexa; é o critério de desempate na escolha.
 """
 
+_WF = {"train": 500, "test": 100, "step": 100}
 COUNTING = [
-    {"name": "bayes_expansivel", "type": "bayes", "train": 500, "test": 100, "step": 100, "expanding": True},
-    {"name": "bayes_movel", "type": "bayes", "train": 500, "test": 100, "step": 100, "expanding": False},
+    {"name": "bayes_expansivel", "type": "bayes", **_WF, "expanding": True},
+    {"name": "bayes_movel", "type": "bayes", **_WF, "expanding": False},          # janela 500
+    {"name": "bayes_1000", "type": "bayes", **_WF, "expanding": False, "window": 1000},
+    {"name": "bayes_1500", "type": "bayes", **_WF, "expanding": False, "window": 1500},
+    # aprende a janela: em cada bloco, valida as candidatas nos 250 concursos anteriores
+    {"name": "bayes_auto", "type": "bayes_auto", **_WF, "windows": [0, 1500, 1000, 500, 250], "val": 250},
 ]
 # Logística: reajuste a cada 250 concursos (11 ajustes por histórico) para poupar CPU.
 LOGISTIC = {"name": "logistica", "type": "logistic", "train": 500, "test": 250, "step": 250, "lambda": 1.0}

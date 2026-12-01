@@ -17,6 +17,7 @@ combinações contra os sorteios já realizados.
 - **Testes de aleatoriedade** com correção para testes múltiplos (Bonferroni e Benjamini-Hochberg) e separação entre análise exploratória e confirmatória.
 - **Hipóteses pré-registradas** em [`reports/hipoteses.md`](megasena/megasena-explorer/reports/hipoteses.md), com data e teste definidos antes de rodar.
 - **Motor Monte Carlo em Go** (`go/cmd/megasim`), paralelo e reproduzível (mesma seed ⇒ mesmo resultado, com qualquer número de threads).
+- **Trilha de aprendizado** (`megasena-learning/`): modelos treinados e avaliados contra o sorteio justo e contra históricos sintéticos com viés plantado, palpites registrados antes de cada sorteio e conferidos depois, e cada escolha metodológica comparada com a literatura (veja [Trilha de aprendizado](#trilha-de-aprendizado-megasenamegasena-learning) e [Embasamento acadêmico](#embasamento-acadêmico-o-que-a-literatura-diz-sobre-cada-escolha)).
 - **Enumeração completa** (`go/cmd/megaenum`): cada uma das 50.063.860 combinações conferida contra todo o histórico em ~4 s, usando ~30 MB de RAM. O mesmo binário calcula as probabilidades exatas no cenário com viés.
 
 ## Requisitos
@@ -188,6 +189,119 @@ make sim      # reports/etapa4.md e reports/benchmark.md (motor Go)
 
 Detalhes, números e ressalvas: [`reports/`](megasena/megasena-explorer/reports/) e [`CLAUDE.md`](megasena/megasena-explorer/CLAUDE.md).
 
+## Trilha de aprendizado (`megasena/megasena-learning/`)
+
+Modelos que estimam a chance de cada dezena no próximo concurso, sempre comparados ao
+sorteio justo (10%) e a históricos sintéticos: justos, para medir falsos positivos, e com
+viés plantado, para medir o poder. Detalhes em [`CLAUDE.md`](megasena/megasena-learning/CLAUDE.md)
+e [`reports/treino.md`](megasena/megasena-learning/reports/treino.md).
+
+```bash
+cd megasena/megasena-learning
+make treinar      # treina e avalia os modelos (~1 min de relógio, ~180 MB de RAM)
+make poder        # curva de poder: quanto viés os modelos conseguem ver
+make palpite      # registra o palpite dos modelos para o próximo concurso (sem apostar)
+make conferir     # depois do sorteio: acertos e comparação com uma aposta aleatória
+```
+
+### Terminologia: os dois aprendizados
+
+O treino separa duas perguntas, cada uma com os seus cenários sintéticos e o seu modelo
+escolhido:
+
+| Nome no projeto | Pergunta | Termo na literatura |
+|---|---|---|
+| **Aprendizado do todo** | O sorteio favorece alguma dezena ao longo de toda a história? | Viés **estacionário**, ou homogêneo no tempo: uma proporção constante, estimada com a amostra inteira. O cenário "crescente" é uma mudança gradual (*gradual change*, *drift*; em aprendizado de máquina, *concept drift*) que atravessa a história inteira. |
+| **Aprendizado de um ponto em diante** | O sorteio era justo e passou a favorecer alguma dezena a partir de um concurso desconhecido? | **Detecção de ponto de mudança** (*change-point detection*) com um único ponto e mudança abrupta, em degrau (*step change*). Em econometria, **quebra estrutural** (*structural break*). |
+
+**Correção de nome (01/12/2026):** o segundo aprendizado se chamava "aprendizado de mudança".
+O nome foi trocado porque "mudança", sozinho, é ambíguo: pode ser uma mudança de regra, de
+equipamento ou de comportamento dos apostadores, e não diz *o que* muda nem *como*. O nome
+atual descreve o que o cenário testa: um viés que existe de um certo concurso em diante,
+num ponto que o modelo não conhece. O termo técnico **ponto de mudança** (*change point*)
+continua sendo usado no sentido estatístico, para o concurso em que o viés começa.
+
+### Resultados do treino até agora (exploratório)
+
+Números de [`reports/treino.md`](megasena/megasena-learning/reports/treino.md) e
+[`reports/poder.md`](megasena/megasena-learning/reports/poder.md), gerados por `make treinar` e
+`make poder` em 01/12/2026. **Poder** é a fração dos históricos sintéticos com viés plantado em
+que o modelo supera 95% dos históricos justos. Ele mede se o modelo *consegue ver* um viés que
+existe, e 5% equivale a não ver nada.
+
+**Poder médio por aprendizado (6 cenários sintéticos, 500 históricos cada):**
+
+| Modelo | Aprendizado do todo | Aprendizado de um ponto em diante |
+|---|---|---|
+| Contagem bayesiana com todo o passado (**escolhido nos dois**) | 61% | 20% |
+| Contagem com janela de 1.500 concursos | 54% | 19% |
+| Contagem com janela de 1.000 concursos | 49% | 18% |
+| Janela escolhida por validação (`bayes_auto`) | 47% | 14% |
+| Regressão logística com atributos de apostador | 33% | 12% |
+| Contagem com janela de 500 concursos | 33% | 10% |
+
+- **Descartar o passado não ajudou.** O modelo que usa todos os concursos foi o melhor até nos
+  cenários em que o viés começa no meio da história.
+- **Atributos de apostador não pegam o viés de uma dezena específica.** Atraso, dezenas
+  "quentes" e "frias" e repetição do concurso anterior entram na regressão logística com o
+  mesmo peso para as 60 dezenas, e nenhum deles se destacou nos dados reais.
+- **Dois tipos de viés são invisíveis para todos os modelos:** o que cresce aos poucos
+  (cerca de 10% de poder) e o que existe só nos últimos ~500 concursos (cerca de 8%).
+
+**Curva de poder:** quanto viés numa dezena é preciso para que o melhor modelo o veja.
+
+| Viés da dezena | Desde o concurso 1 | De um concurso desconhecido em diante |
+|---|---|---|
+| 11% | 11% | 10% |
+| 12% | 33% | 14% |
+| 13% | 68% | 25% |
+| 14% | **93%** | 42% |
+| 15% | 99% | 57% |
+
+Os 80% de poder usuais só chegam com viés de **14% ou mais** desde o início. Com o ponto de
+mudança desconhecido, nem 15% bastam. O achado em aberto (a dezena 10, com 11,8%) teria
+**cerca de 30%** de chance de ser detectado, então um "não achei viés" ainda diz pouco.
+
+**Nos concursos reais, por recorte** (modelo com todo o passado; p contra os históricos justos):
+
+| Recorte | p | Poder do recorte |
+|---|---|---|
+| Total (concursos 501–3091) | 0,004 | 40% |
+| Desde 2013 (1546–3091) | 0,004 | 39% |
+| Mega da Virada (18 concursos) | 0,046 | 18% |
+
+Esses p-valores são **exploratórios e sem correção conjunta**. Eles repetem o sinal que deu
+origem a H1 (as dezenas 10 e 26), nos mesmos dados. A Virada tem pouco poder, e o que a
+distingue é o comportamento dos apostadores: ela não acumula e recebe muito mais apostas, o que
+afeta a divisão do prêmio, não as dezenas. Se o equipamento ou o procedimento do sorteio da
+Virada é diferente, ainda está a verificar.
+
+## Embasamento acadêmico: o que a literatura diz sobre cada escolha
+
+Cada escolha metodológica foi comparada com a literatura em 01/12/2026. As referências estão em
+[Referências](#referências), conferidas em catálogos, editoras, RePEc, arXiv ou PubMed Central.
+
+| # | Escolha do projeto | O que a literatura afirma | Situação |
+|---|---|---|---|
+| 1 | Num sorteio justo, nenhuma regra que escolhe a aposta pelo passado muda a chance | Um "sistema de apostas" não altera a distribuição de um jogo justo (Halmos, 1939, tese orientada por Doob) | ✅ Coerente |
+| 2 | Qui-quadrado das frequências corrigido para sorteio **sem reposição** (fator ≈ 0,915) | O qui-quadrado usual não é exato para loterias; o ajuste é (M−1)/(M−m), isto é, multiplicar por 54/59 ≈ 0,915 (Genest, Lockhart e Stephens, 2002; Haigh, 1997) | ✅ Coerente: o fator usado é exatamente 54/59 |
+| 3 | Testes de frequência individual e de tempos de espera (atrasos) | Os mesmos dois testes aplicados à loteria britânica, compatível com o acaso (Haigh, 1997) | ✅ Coerente |
+| 4 | A escolha dos apostadores afeta o prêmio, não a chance | As escolhas do público estão longe do acaso, e combinações impopulares aumentam o retorno esperado (Haigh, 1997) | ✅ Coerente; justifica a etapa 5 |
+| 5 | Avaliação **walk-forward**, nunca k-fold aleatório | Avaliação fora da amostra com origem móvel é mais eficiente e confiável (Tashman, 2000) | ✅ Coerente |
+| 6 | Log-loss e Brier contra o nulo de 10%; acurácia só como ilustração | Escore logarítmico e Brier são regras de pontuação **estritamente próprias**, e a acurácia não é (Gneiting e Raftery, 2007) | ✅ Coerente |
+| 7 | Estimativa de cada dezena com **shrinkage** beta-binomial (Bayes empírico) | Encolher estimativas individuais para a média do grupo prevê melhor que médias cruas (Efron e Morris, 1975) | ✅ Coerente |
+| 8 | p-valor de Monte Carlo = (1 + nº de justos ≥ real) / (1 + nº de justos) | p-valores de permutação ou Monte Carlo não podem ser zero; (b+1)/(m+1) é a forma correta (Phipson e Smyth, 2010) | ✅ Coerente |
+| 9 | Poder estimado por simulação com viés plantado | Simular o modelo alternativo é o método indicado quando não há fórmula de poder (Arnold et al., 2011) | ✅ Coerente |
+| 10 | Bonferroni e Benjamini-Hochberg nas 60 dezenas e nos 1.770 pares | FDR (Benjamini e Hochberg, 1995); Holm (1979) é uma versão sequencial do Bonferroni, mais poderosa | ✅ Coerente; Holm poderia substituir o Bonferroni |
+| 11 | Hipóteses registradas antes do teste; confirmação só em dados novos (3092–3541) | O pré-registro separa predição (confirmatória) de pós-dição (exploratória) (Nosek et al., 2018) | ✅ Coerente |
+| 12 | Modelo do palpite escolhido pelo poder nos sintéticos, sem olhar os dados reais | Escolher o melhor modelo nos mesmos dados (*data snooping*) infla o desempenho (White, 2000) | ✅ Coerente na escolha |
+| 13 | p-valor de cada modelo e recorte nos dados reais **sem correção conjunta** (6 modelos × 3 recortes) | O teste para "o melhor de vários modelos supera o nulo?" usa a distribuição do **máximo** sob o nulo, o *reality check* (White, 2000) | ⚠️ **Divergência:** calcular o p do máximo contra os históricos justos, ou ao menos aplicar Holm aos 18 p-valores |
+| 14 | "Aprendizado de um ponto em diante" com janelas fixas | A detecção de ponto de mudança estima o ponto: CUSUM (Page, 1954), Pettitt (1979), métodos offline (Truong et al., 2020) e Bayesiano online (Adams e MacKay, 2007) | ⚠️ **Lacuna:** o explorer usa CUSUM e Pettitt nos testes, mas nenhum modelo de aprendizado estima o ponto |
+| 15 | Viés crescente não detectado (cerca de 10% de poder) | Para mudança gradual (*concept drift*), a recomendação são mecanismos de esquecimento, como pesos que decaem com a idade do dado (Gama et al., 2014) | ⚠️ **Lacuna:** falta um modelo com esquecimento exponencial |
+
+**Resumo:** 12 pontos estão de acordo com a literatura. Há uma divergência (13) e duas lacunas
+(14 e 15), todas na lista de tarefas de [`CLAUDE.md`](megasena/megasena-learning/CLAUDE.md).
+
 ## Estrutura
 
 Dentro de `megasena/megasena-explorer/`:
@@ -204,6 +318,17 @@ go/SCHEMA.md         contrato JSON entre Python e Go
 reports/             relatórios, hipóteses registradas e regras oficiais
 ```
 
+Dentro de `megasena/megasena-learning/`:
+
+```
+go/cmd/megalearn/    gera históricos sintéticos, atributos, walk-forward e previsão
+go/internal/         histórico, atributos, regressão logística e walk-forward, com testes
+python/src/megalearn/ treino, curva de poder, palpite e conferência
+reports/             treino.md, poder.md e hipóteses da trilha
+registro/            palpites registrados antes de cada sorteio (só cresce)
+docs/                investigações técnicas (ex.: vazamento de memória do NumPy 2.4.1)
+```
+
 ## Reprodutibilidade
 
 - Todas as simulações usam seed fixa. Todo número citado num relatório sai de um script versionado.
@@ -215,6 +340,31 @@ reports/             relatórios, hipóteses registradas e regras oficiais
 - **API pública do portal de loterias da Caixa:** respostas brutas, uma por concurso, em `data/raw/ordem_sorteio.jsonl`. Dão a ordem de extração das dezenas e completam a planilha com os concursos que ela ainda não tem.
 
 Os dados são da Caixa Econômica Federal e não estão cobertos pela licença deste projeto. "Mega-Sena" é marca da Caixa. Este projeto não tem vínculo com ela.
+
+## Referências
+
+- Adams, R. P.; MacKay, D. J. C. (2007). Bayesian online changepoint detection. arXiv:0710.3742.
+- Arnold, B. F.; Hogan, D. R.; Colford, J. M.; Hubbard, A. E. (2011). Simulation methods to estimate design power: an overview for applied research. *BMC Medical Research Methodology*, 11, 94. doi:10.1186/1471-2288-11-94.
+- Benjamini, Y.; Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society, Series B*, 57(1), 289–300. doi:10.1111/j.2517-6161.1995.tb02031.x.
+- Efron, B.; Morris, C. (1975). Data analysis using Stein's estimator and its generalizations. *Journal of the American Statistical Association*, 70(350), 311–319. doi:10.1080/01621459.1975.10479864.
+- Gama, J.; Žliobaitė, I.; Bifet, A.; Pechenizkiy, M.; Bouchachia, A. (2014). A survey on concept drift adaptation. *ACM Computing Surveys*, 46(4), 44. doi:10.1145/2523813.
+- Genest, C.; Lockhart, R. A.; Stephens, M. A. (2002). χ² and the lottery. *Journal of the Royal Statistical Society, Series D (The Statistician)*, 51(2), 243–257.
+- Gneiting, T.; Raftery, A. E. (2007). Strictly proper scoring rules, prediction, and estimation. *Journal of the American Statistical Association*, 102(477), 359–378. doi:10.1198/016214506000001437.
+- Haigh, J. (1997). The statistics of the National Lottery. *Journal of the Royal Statistical Society, Series A*, 160(2). doi:10.1111/1467-985X.00056.
+- Halmos, P. R. (1939). Invariants of certain stochastic transformations: the mathematical theory of gambling systems. *Duke Mathematical Journal*, 5(2), 461–478. doi:10.1215/S0012-7094-39-00538-7.
+- Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics*, 6, 65–70.
+- Nosek, B. A.; Ebersole, C. R.; DeHaven, A. C.; Mellor, D. T. (2018). The preregistration revolution. *Proceedings of the National Academy of Sciences*, 115(11), 2600–2606. doi:10.1073/pnas.1708274114.
+- Page, E. S. (1954). Continuous inspection schemes. *Biometrika*, 41(1–2), 100–115. doi:10.1093/biomet/41.1-2.100.
+- Pettitt, A. N. (1979). A non-parametric approach to the change-point problem. *Journal of the Royal Statistical Society, Series C (Applied Statistics)*, 28(2), 126–135. doi:10.2307/2346729.
+- Phipson, B.; Smyth, G. K. (2010). Permutation p-values should never be zero: calculating exact p-values when permutations are randomly drawn. *Statistical Applications in Genetics and Molecular Biology*, 9(1), 39. doi:10.2202/1544-6115.1585.
+- Tashman, L. J. (2000). Out-of-sample tests of forecasting accuracy: an analysis and review. *International Journal of Forecasting*, 16(4), 437–450.
+- Truong, C.; Oudre, L.; Vayatis, N. (2020). Selective review of offline change point detection methods. *Signal Processing*, 167, 107299. doi:10.1016/j.sigpro.2019.107299.
+- White, H. (2000). A reality check for data snooping. *Econometrica*, 68(5), 1097–1126. doi:10.1111/1468-0262.00152.
+
+**Notas de conferência:**
+- **Haigh (1997) e Halmos (1939):** só foi possível ler o resumo ou os metadados; as páginas do Haigh não foram confirmadas.
+- **Page (1954):** algumas listas dão 100–114; o registro com o DOI dá 100–115.
+- **Gelman e Loken ("jardim dos caminhos que se bifurcam"):** não foi incluído por não ter sido possível conferir a versão publicada.
 
 ## Licença e citação
 

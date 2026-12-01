@@ -87,3 +87,42 @@ func TestLogistic(t *testing.T) {
 		t.Fatalf("viés %.2e ≤ justo %.2e", biased.DeltaLogLoss, fair.DeltaLogLoss)
 	}
 }
+
+// bayes_auto deve preferir janelas curtas quando o viés só existe no fim do
+// histórico e todo o passado quando o sorteio é justo do início ao fim.
+func TestBayesAutoPicksWindow(t *testing.T) {
+	sp := Spec{Name: "a", Type: "bayes_auto", Train: 500, Test: 100, Step: 100,
+		Windows: []int{0, 1000, 250}, Val: 250}
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9], w[25], w[40] = 3, 0.3, 3
+	fair := hist(2000, nil, 11)
+	biased := append(hist(1500, nil, 12), hist(1500, w, 13)...)
+	rf, rb := Run(&sp, fair), Run(&sp, biased)
+	if rb.DeltaLogLoss <= rf.DeltaLogLoss || rb.MeanWindow <= 0 {
+		t.Fatalf("justo %+v; viés %+v", rf, rb)
+	}
+	// janela 1000 explícita no bayes comum: só muda a estimativa, não os concursos pontuados
+	s1 := Spec{Name: "w", Type: "bayes", Train: 500, Test: 100, Step: 100, Window: 1000}
+	if got := Run(&s1, fair).Cells; got != rf.Cells {
+		t.Fatalf("cells %d ≠ %d", got, rf.Cells)
+	}
+}
+
+// Segmento com todos os concursos pontuados reproduz o total; segmento vazio dá zero células.
+func TestSegments(t *testing.T) {
+	h := hist(1200, nil, 21)
+	sp := Spec{Name: "b", Type: "bayes", Train: 500, Test: 100, Step: 100, Expanding: true}
+	full := make([]bool, len(h))
+	for i := range full {
+		full[i] = true
+	}
+	r := Run(&sp, h, Segment{"tudo", full}, Segment{"nada", make([]bool, len(h))})
+	a := r.Segments["tudo"]
+	if a.DeltaLogLoss != r.DeltaLogLoss || a.DeltaBrier != r.DeltaBrier || a.Cells != r.Cells ||
+		a.MeanRank != r.MeanRank || a.Top6Hits != r.Top6Hits || r.Segments["nada"].Cells != 0 {
+		t.Fatalf("%+v", r.Segments)
+	}
+}

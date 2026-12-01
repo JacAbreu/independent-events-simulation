@@ -39,8 +39,8 @@ def test_features_go_vs_python(tmp_path):
 
 
 def test_choose_prefers_simpler_on_tie():
-    res = {"bayes_expansivel": {"power_s1": 0.30}, "logistica": {"power_s1": 0.33},
-           "boosting": {"power_s1": 0.50}}
-    assert treino.choose(res) == "boosting"
-    res["boosting"]["power_s1"] = 0.34
-    assert treino.choose(res) == "bayes_expansivel"
+    f = lambda x: {"power_family": {"todo": x, "ponto": 0.0}}  # noqa: E731
+    res = {"bayes_expansivel": f(0.30), "logistica": f(0.33), "boosting": f(0.50)}
+    assert treino.choose(res, "todo") == "boosting"
+    res["boosting"] = f(0.34)
+    assert treino.choose(res, "todo") == "bayes_expansivel"

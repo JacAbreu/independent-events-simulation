@@ -64,7 +64,8 @@ def main(argv=None) -> int:
         return 0
     df = io.load_clean().set_index("Concurso")
     fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
-    done, pending, late, user = [], [], [], []
+    done: dict[str, list[dict]] = {}
+    pending, late, user = [], [], []
     for r in recs:
         if r["concurso"] not in df.index:
             pending.append(r)
@@ -83,24 +84,26 @@ def main(argv=None) -> int:
             print()
             continue
         s = score(r, drawn)
-        done.append(s)
-        print(f"Concurso {r['concurso']} ({row['data']:%d/%m/%Y}) — sorteadas: {fmt(drawn)}")
+        name = r["modelo"]["name"]
+        done.setdefault(name, []).append(s)
+        print(f"Concurso {r['concurso']} ({row['data']:%d/%m/%Y}) — sorteadas: {fmt(drawn)} — modelo {name}")
         print(f"  Modelo    {fmt(r['aposta_modelo'])}: {s['hits_model']} acerto(s), prêmio: {s['prize_model']}; "
               f"ao acaso, chance de ≥{s['hits_model']} = {s['p_model']:.2%}")
         print(f"  Aleatória {fmt(r['aposta_aleatoria'])}: {s['hits_random']} acerto(s), prêmio: {s['prize_random']}")
         print(f"  Posição média das sorteadas no ranking do modelo: {s['mean_rank']:.1f} (acaso: 30,5; menor = mais perto)")
         print(f"  ΔLL das 60 probabilidades: {s['delta_ll']:+.2e} (positivo = melhor que o nulo)\n")
 
-    if done:
-        hm = sum(s["hits_model"] for s in done)
-        hr = sum(s["hits_random"] for s in done)
-        e = sum(s["expected"] for s in done)
-        z = (hm - e) / np.sqrt(sum(s["var"] for s in done))
-        print(f"ACUMULADO ({len(done)} palpite(s) conferido(s))")
+    for name, ss in done.items():
+        hm = sum(s["hits_model"] for s in ss)
+        hr = sum(s["hits_random"] for s in ss)
+        e = sum(s["expected"] for s in ss)
+        z = (hm - e) / np.sqrt(sum(s["var"] for s in ss))
+        print(f"ACUMULADO do modelo {name} ({len(ss)} palpite(s) conferido(s))")
         print(f"  Acertos do modelo: {hm}   aleatória: {hr}   esperado ao acaso: {e:.1f}   z do modelo = {z:+.2f}")
-        print(f"  Posição média das sorteadas: {np.mean([s['mean_rank'] for s in done]):.1f} (acaso: 30,5)")
-        print(f"  ΔLL somado: {sum(s['delta_ll'] for s in done):+.2e}")
-        print("  Com poucos palpites isso é ruído; |z| > 2 só começa a significar algo com dezenas de concursos.")
+        print(f"  Posição média das sorteadas: {np.mean([s['mean_rank'] for s in ss]):.1f} (acaso: 30,5)")
+        print(f"  ΔLL somado: {sum(s['delta_ll'] for s in ss):+.2e}\n")
+    if done:
+        print("Com poucos palpites isso é ruído; |z| > 2 só começa a significar algo com dezenas de concursos.")
     if user:
         h = sum(x for _, x in user)
         e = sum(k * 0.1 for k, _ in user)
