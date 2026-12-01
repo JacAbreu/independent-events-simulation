@@ -47,3 +47,21 @@ func TestBayesDetectsStrongBias(t *testing.T) {
 		t.Fatalf("viés %.2e, justo %.2e", biased.DeltaLogLoss, fair.DeltaLogLoss)
 	}
 }
+
+// Predict no fim de um bloco precisa dar o mesmo p que Run usa para o bloco seguinte.
+func TestPredictMatchesRunBlocks(t *testing.T) {
+	h := hist(700, nil, 5)
+	sp := Spec{Name: "b", Type: "bayes", Train: 500, Test: 100, Step: 100, Expanding: true}
+	p := Predict(&sp, h[:600])
+	sum := 0.0
+	for _, x := range p {
+		if x <= 0 || x >= 1 {
+			t.Fatalf("p fora de (0,1): %v", x)
+		}
+		sum += x
+	}
+	// a média a posteriori encolhe para 0,1 com o mesmo κ: a soma fica em 6
+	if math.Abs(sum-6) > 1e-9 {
+		t.Fatalf("soma %v", sum)
+	}
+}

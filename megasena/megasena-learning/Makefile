@@ -4,7 +4,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: setup go test controles
+.PHONY: setup go test controles palpite conferir
 
 setup:  ## instala o explorer e este pacote no venv (editáveis) e compila o Go
 	$(MAKE) -C ../megasena-explorer setup VENV=$(VENV)
@@ -20,3 +20,10 @@ test: go  ## testes Go e Python (inclui Go × Python no walk-forward real)
 
 controles: go  ## trilha R × S0 (justo) × S1 (viés plantado) com o modelo de contagem (~4 s)
 	$(PY) -m megalearn.controles
+
+DEZENAS ?= 6
+palpite: go  ## pede ao modelo um palpite para o próximo concurso e registra: make palpite [DEZENAS=8]
+	$(PY) -m megalearn.palpite --dezenas $(DEZENAS)
+
+conferir:  ## confere os palpites registrados (rode antes `make -C ../megasena-explorer atualizar`)
+	$(PY) -m megalearn.conferir

@@ -2,6 +2,7 @@
 //
 //	megalearn gen  config.json   gera históricos sintéticos em arquivo binário
 //	megalearn eval config.json   walk-forward dos modelos de contagem, por histórico
+//	megalearn predict config.json probabilidades do próximo concurso (histórico único)
 package main
 
 import (
@@ -123,14 +124,43 @@ func eval(path string) error {
 	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
-func main() {
-	if len(os.Args) != 3 || (os.Args[1] != "gen" && os.Args[1] != "eval") {
-		fmt.Fprintln(os.Stderr, "uso: megalearn gen|eval config.json (ou - para stdin)")
-		os.Exit(2)
+type predictConfig struct {
+	Input string  `json:"input"`
+	Draws int     `json:"draws"`
+	Model wf.Spec `json:"model"`
+}
+
+func predict(path string) error {
+	var c predictConfig
+	if err := readConfig(path, &c); err != nil {
+		return err
 	}
-	run := gen
-	if os.Args[1] == "eval" {
-		run = eval
+	if c.Input == "" || c.Draws < 1 {
+		return fmt.Errorf("predict: input e draws são obrigatórios")
+	}
+	if err := c.Model.Validate(); err != nil {
+		return err
+	}
+	f, err := os.Open(c.Input)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h, err := history.ReadAt(f, c.Draws, 0)
+	if err != nil {
+		return err
+	}
+	p := wf.Predict(&c.Model, h)
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"version": version, "config": c, "probabilities": p[:]})
+}
+
+func main() {
+	cmds := map[string]func(string) error{"gen": gen, "eval": eval, "predict": predict}
+	run, ok := cmds[os.Args[min(1, len(os.Args)-1)]]
+	if len(os.Args) != 3 || !ok {
+		fmt.Fprintln(os.Stderr, "uso: megalearn gen|eval|predict config.json (ou - para stdin)")
+		os.Exit(2)
 	}
 	if err := run(os.Args[2]); err != nil {
 		fmt.Fprintln(os.Stderr, "erro:", err)

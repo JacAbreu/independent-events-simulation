@@ -44,6 +44,16 @@ modelo não bate em R só é informativo na medida do poder em S1.
   as mesmas seeds registradas no script.
 - Não tocar nos concursos 3092+ fora do teste confirmatório registrado em `reports/hipoteses.md`.
 
+## Palpites prospectivos
+
+`make palpite` (ou `python -m megalearn.palpite`) pede ao modelo as dezenas de maior
+probabilidade para o próximo concurso e grava em `registro/palpites.jsonl`, junto com
+uma aposta aleatória de controle e as 60 probabilidades. O modelo fica treinado só em
+1–3091 (`TRAIN_LAST`) enquanto H1 estiver aberta. `make conferir` pontua os palpites
+já sorteados (acertos, posição média das sorteadas no ranking, ΔLL) e o acumulado.
+O registro só cresce, nunca é editado; palpite gravado depois das 11h do dia do sorteio
+não conta. Commit antes do sorteio serve de prova de data.
+
 ## Roteiro
 
 1. **Base Go (feito):** `gen`, `eval` com modelos de contagem, controles R × S0 × S1

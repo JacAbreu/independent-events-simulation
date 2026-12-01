@@ -126,3 +126,28 @@ func Run(s *Spec, h []uint64) Score {
 	}
 	return Score{dLL / float64(cells), dBr / float64(cells), cells}
 }
+
+// Predict devolve as 60 probabilidades do próximo concurso dado o histórico
+// inteiro h, com o mesmo modelo de Run: janela expansível = todo o histórico;
+// móvel = os últimos Train concursos.
+func Predict(s *Spec, h []uint64) [nBalls]float64 {
+	var p [nBalls]float64
+	if s.Type == "null" || len(h) == 0 {
+		for i := range p {
+			p[i] = p0
+		}
+		return p
+	}
+	a := 0
+	if !s.Expanding && len(h) > s.Train {
+		a = len(h) - s.Train
+	}
+	var counts [nBalls]int32
+	for _, m := range h[a:] {
+		for x := m; x != 0; x &= x - 1 {
+			counts[bits.TrailingZeros64(x)]++
+		}
+	}
+	bayesMean(&counts, len(h)-a, &p)
+	return p
+}
