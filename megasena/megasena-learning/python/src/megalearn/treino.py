@@ -10,12 +10,17 @@ Para cada modelo: ΔLL real e p contra S0; poder em cada cenário (fração dos 
 acima do quantil 95% de S0); posição média das sorteadas.
 Escolha (fixada antes de olhar os dados reais), uma por família: maior poder médio nos
 cenários da família; diferença menor que 5 pontos é empate e fica o modelo mais simples.
-Gera reports/treino.md e reports/treino.json. Exploratório: concursos 1–3091 já analisados.
+Gera reports/treino.md e reports/treino.json, reports/avaliacao.md (Holm, posição, top-6) e
+acrescenta uma linha em reports/treinos.jsonl (registro de execuções, só cresce).
+Reaproveita históricos (data/synth) e pontuações (data/cache) de rodadas anteriores quando a
+configuração e o código são os mesmos; mais históricos pedidos = só os que faltam são calculados.
+Exploratório: concursos 1–3091 já analisados.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import resource
 import time
@@ -24,7 +29,7 @@ import numpy as np
 
 from megasena import io
 
-from . import data, golearn, hgb, models, synth
+from . import avaliacao, cache, data, golearn, hgb, models, registro, synth
 from .controles import SEED_S0, SEED_S1
 
 FRACOS = {10: 0.12, 5: 0.12, 53: 0.12, 26: 0.08, 21: 0.08, 33: 0.08}
@@ -44,6 +49,8 @@ SEGMENTOS = {"desde_2013": "concursos 1546–3091", "virada": "Mega da Virada (1
 WORKERS = 4  # menos workers no Go = menos RAM; a CPU total é a mesma
 REPORT_MD = data.ROOT / "reports" / "treino.md"
 REPORT_JSON = data.ROOT / "reports" / "treino.json"
+RUNS = data.ROOT / "reports" / "treinos.jsonl"
+EVOLUCAO_MAX = 20
 TIE = 0.05
 
 
@@ -52,6 +59,13 @@ def cpu_seconds() -> float:
     me = resource.getrusage(resource.RUSAGE_SELF)
     ch = resource.getrusage(resource.RUSAGE_CHILDREN)
     return me.ru_utime + me.ru_stime + ch.ru_utime + ch.ru_stime
+
+
+def peak_ram_mb() -> float:
+    """Maior pico de RAM entre este processo e os filhos (ru_maxrss em KB no Linux)."""
+    me = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    ch = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    return round(max(me, ch) / 1024, 1)
 
 
 def segment_indices(last: int = data.LAST_SEEN) -> dict[str, list[int]]:
@@ -97,6 +111,12 @@ def summarize(real: dict, s0: list[dict], s1: dict[str, list[dict]]) -> dict:
                    "power_mean": float(np.mean([(np.array([x["segments"][g]["delta_log_loss"] for x in v]) > cg).mean()
                                                 for v in s1.values()]))}
     out["segmentos"] = segs
+    if "p_bias" in real or "change_at" in real or any("p_bias" in x for x in s0):
+        out["cp_real"] = {"p_bias": real.get("p_bias", 0.0), "change_at": real.get("change_at", 0.0)}
+        out["cp_s0"] = {"p_bias": float(np.mean([x.get("p_bias", 0.0) for x in s0]))}
+        out["cp_s1"] = {c: {"p_bias": float(np.mean([x.get("p_bias", 0.0) for x in v])),
+                            "change_at": float(np.mean([x.get("change_at", 0.0) for x in v]))}
+                        for c, v in s1.items()}
     if "mean_window" in real:
         out["window_real"] = real["mean_window"]
         out["window_s0"] = float(np.mean([s.get("mean_window", 0) for s in s0]))
@@ -123,13 +143,71 @@ def describe(c: dict) -> str:
     return f"a partir do concurso {c.get('change_at', 0) + 1}"
 
 
-def report(res: dict, chosen: dict[str, str], meta: dict) -> str:
+def load_runs() -> list[dict]:
+    return registro.load(RUNS)
+
+
+def run_record(res: dict, chosen: dict, meta: dict, av: dict, args: dict, stats: dict) -> dict:
+    """Linha do registro de execuções: o essencial para ver a evolução entre rodadas."""
+    holm = {(r["modelo"], r["recorte"]): r for r in av["linhas"]}
+    mods = {}
+    for name, r in res.items():
+        rec = {g: {"delta_ll": r["segmentos"][g]["delta_ll_real"] if g != "total" else r["delta_ll_real"],
+                   "p": r["segmentos"][g]["p_vs_s0"] if g != "total" else r["p_vs_s0"],
+                   "p_holm": holm[(name, g)]["p_holm"] if (name, g) in holm else None}
+               for g in ["total", *r.get("segmentos", {})]}
+        mods[name] = {"poder": r["power_family"], "historicos": r["reps"], "recortes": rec}
+    resultado = hashlib.sha256(json.dumps({"m": mods, "e": chosen}, sort_keys=True).encode()).hexdigest()[:16]
+    return {"quando": time.strftime("%Y-%m-%dT%H:%M:%S"), "codigo": registro.code_version(),
+            "megalearn": synth.binary_hash()[:16], "ultimo_concurso": meta["draws"], "args": args,
+            "seeds": {"s0": SEED_S0, "s1": SEED_S1}, "cpu_s": meta["cpu"], "pico_ram_mb": meta["ram_mb"],
+            "historicos": stats, "escolhido": chosen, "testes_resistem_holm": sum(r["resiste"] for r in av["linhas"]),
+            "testes": av["testes"], "white": av["white"], "resultado": resultado, "modelos": mods}
+
+
+def evolution(runs: list[dict]) -> list[str]:
+    pt = lambda x, d=1: f"{x:.{d}f}".replace(".", ",")  # noqa: E731
+    if not runs:
+        return []
+    L = ["", "## Evolução entre rodadas", "",
+         f"Uma linha por execução de `make treinar` (`reports/treinos.jsonl`, só cresce; últimas {EVOLUCAO_MAX}). "
+         "Mesmo código, dados e históricos devem dar o mesmo resultado (coluna Resultado). "
+         "Evidência nova só aparece quando entram concursos novos.", "",
+         "| Quando | Código | Último concurso | Pontuações (reaproveitadas / calculadas) | CPU | RAM | "
+         "Escolhido (todo) | Poder todo | Poder ponto | p total | Resistem a Holm | p White | Resistem (White) | Resultado |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    prev = None
+    rows = []
+    for r in runs:
+        m = r["escolhido"]["todo"]
+        mm = r["modelos"][m]
+        same = prev is not None and prev["resultado"] == r["resultado"]
+        entrada = lambda x: (x["ultimo_concurso"], x["codigo"], x["megalearn"], x["args"])  # noqa: E731
+        changed = prev is not None and entrada(prev) != entrada(r)
+        tag = "igual à anterior" if same else ("novo (dados, código ou históricos mudaram)" if changed
+                                                 else "**diferente com mesma entrada: investigar**")
+        if prev is None:
+            tag = "primeira"
+        h = r["historicos"]
+        rows.append(f"| {r['quando'].replace('T', ' ')[:16]} | {r['codigo']} | {r['ultimo_concurso']} | "
+                    f"{h.get('reaproveitados', 0)} / {h.get('avaliados', 0)} | {r['cpu_s']} s | {pt(r['pico_ram_mb'], 0)} MB | "
+                    f"{m} | {pt(100 * mm['poder']['todo'])}% | {pt(100 * mm['poder']['ponto'])}% | "
+                    f"{pt(mm['recortes']['total']['p'], 3)} | {r['testes_resistem_holm']} de {r['testes']} | "
+                    + (f"{pt(r['white']['p'], 3)} | {r['white']['resistem']} de {r['white']['testes']} | "
+                       if r.get("white") else "– | – | ") + f"{tag} |")
+        prev = r
+    return L + rows[-EVOLUCAO_MAX:]
+
+
+def report(res: dict, chosen: dict[str, str], meta: dict, runs: list[dict] | None = None) -> str:
     pt = lambda x, d=1: f"{x:.{d}f}".replace(".", ",")  # noqa: E731
     sci = lambda x: f"{x:.2e}".replace(".", ",")  # noqa: E731
     cen = list(CENARIOS)
     lines = ["# Treino dos modelos (exploratório)", "",
-             f"Gerado por `python -m megalearn.treino` em {meta['quando']} ({meta['cpu']} s de CPU). "
-             f"Concursos reais 1–{meta['draws']}.", "",
+             f"Gerado por `python -m megalearn.treino` em {meta['quando']} ({meta['cpu']} s de CPU, "
+             f"pico de {meta.get('ram_mb', 0):.0f} MB). Concursos reais 1–{meta['draws']}. "
+             f"Históricos sintéticos: {meta.get('reaproveitados', 0)} pontuações reaproveitadas de rodadas "
+             f"anteriores, {meta.get('avaliados', 0)} calculadas agora.", "",
              "## Cenários sintéticos (viés plantado)", "",
              "| Cenário | Aprendizado | Viés (probabilidade de inclusão) | Quando |", "|---|---|---|---|"]
     for c, d in CENARIOS.items():
@@ -177,6 +255,17 @@ def report(res: dict, chosen: dict[str, str], meta: dict) -> str:
                   "| Reais | S0 (justo) | " + " | ".join(cen) + " |", "|---|---|" + "---|" * len(cen),
                   f"| {au['window_real']:.0f} | {au['window_s0']:.0f} | "
                   + " | ".join(f"{au['window_s1'][c]:.0f}" for c in cen) + " |"]
+    cp = res.get("bayes_ponto")
+    if cp and "cp_real" in cp:
+        lines += ["", "## Onde o bayes_ponto põe o ponto de mudança (no último bloco)", "",
+                  "P(viés) = probabilidade a posteriori de haver mudança (contra \"sempre justo\"); ponto = "
+                  "concurso médio em que o viés começaria, dado que há viés. Em S0 e S1, média entre os históricos. "
+                  "Nos cenários, o ponto plantado: todo = 1; ponto_2013 = 1546; ponto_recente = 2591; aleatório = "
+                  "entre 501 e 2600 (média ≈ 1550).", "",
+                  "| Trilha | P(viés) | Ponto (concurso) |", "|---|---|---|",
+                  f"| Reais | {pt(100 * cp['cp_real']['p_bias'])}% | {cp['cp_real']['change_at'] + 1:.0f} |",
+                  f"| S0 (justo) | {pt(100 * cp['cp_s0']['p_bias'])}% | – |"]
+        lines += [f"| {c} | {pt(100 * v['p_bias'])}% | {v['change_at'] + 1:.0f} |" for c, v in cp["cp_s1"].items()]
     lg = res.get("logistica")
     if lg and lg["coef_real"]:
         from_s0 = np.array(lg["coef_s0"])
@@ -196,6 +285,8 @@ def report(res: dict, chosen: dict[str, str], meta: dict) -> str:
               f"família; empate abaixo de {int(TIE * 100)} pontos fica com o mais simples; os dados "
               "reais não entram. O `palpite` registra os dois.", ""]
     lines += [f"- {FAMILIAS[f].capitalize()}: **{m}**" for f, m in chosen.items()]
+    lines += ["", "Correção conjunta (Holm), posição média e acertos do top-6 com z: `reports/avaliacao.md`."]
+    lines += evolution(runs or [])
     return "\n".join(lines) + "\n"
 
 
@@ -216,17 +307,29 @@ def main(argv=None) -> int:
     real_path = data.write(data.SYNTH_DIR / f"real_1_{n}.u64", real_masks)
     SEG_IDX.update(segment_indices(n))
     reps = max(a.reps_contagem, a.logistica, a.boosting)
-    # o histórico h depende só de (seed, h): os primeiros k servem a qualquer modelo
-    s0 = synth.generate(f"s0_justo_{reps}", SEED_S0, reps, n)
-    s1 = {c: synth.generate(f"s1_{c}_{reps}", SEED_S1 + k, reps, n, bias=d["vies"],
+    # o histórico h depende só de (seed, h): os primeiros k servem a qualquer modelo,
+    # e o arquivo é reaproveitado ou complementado entre rodadas
+    s0 = synth.generate("s0_justo", SEED_S0, reps, n)
+    s1 = {c: synth.generate(f"s1_{c}", SEED_S1 + k, reps, n, bias=d["vies"],
                             change_at=d.get("change_at", 0), change_range=d.get("change_range"),
                             drift=d.get("drift", False))
           for k, (c, d) in enumerate(CENARIOS.items())}
 
+    stats: dict = {}
+    nulo: dict = {}  # ΔLL de cada histórico justo, por modelo e recorte (reality check de White)
+
+    def keep_null(name, z):
+        nulo[name] = {"total": [x["delta_log_loss"] for x in z]}
+        for g in SEGMENTOS:
+            if all("segments" in x for x in z):
+                nulo[name][g] = [x["segments"][g]["delta_log_loss"] for x in z]
+
     def go_track(specs, k):
         real = go_scores(real_path, 1, n, specs)
-        z = go_scores(s0, k, n, specs)
-        b = {c: go_scores(p, k, n, specs) for c, p in s1.items()}
+        z = cache.scores(s0, k, n, specs, SEG_IDX, WORKERS, stats)
+        for m in specs:
+            keep_null(m["name"], z[m["name"]])
+        b = {c: cache.scores(p, k, n, specs, SEG_IDX, WORKERS, stats) for c, p in s1.items()}
         return {m["name"]: summarize(real[m["name"]][0], z[m["name"]], {c: b[c][m["name"]] for c in b})
                 for m in specs}
 
@@ -245,17 +348,28 @@ def main(argv=None) -> int:
             m = data.read(path, n)
             return [hgb.run(sp, f[h], m[h]) for h in range(hist)]
 
-        res[sp["name"]] = summarize(hgb_track(real_path, "real", 1)[0], hgb_track(s0, "s0", k),
+        z = hgb_track(s0, "s0", k)
+        keep_null(sp["name"], z)
+        res[sp["name"]] = summarize(hgb_track(real_path, "real", 1)[0], z,
                                     {c: hgb_track(p, c, k) for c, p in s1.items()})
 
     chosen = {f: choose(res, f) for f in FAMILIAS}
+    if a.boosting:
+        stats["avaliados"] = stats.get("avaliados", 0) + a.boosting * (1 + len(s1))  # boosting não usa cache
     meta = {"quando": time.strftime("%d/%m/%Y %H:%M"), "cpu": round(cpu_seconds() - t0), "draws": n,
+            "ram_mb": peak_ram_mb(), **stats,
             "features": ["log1p_atraso", "taxa_10", "taxa_50", "taxa_100", "taxa_500",
                          "taxa_total", "saiu_anterior"]}
-    REPORT_MD.write_text(report(res, chosen, meta))
     slim = {k: {kk: v for kk, v in r.items() if kk != "coef_s0"} for k, r in res.items()}
-    REPORT_JSON.write_text(json.dumps({"escolhido": chosen, "meta": meta, "cenarios": CENARIOS,
-                                       "modelos": slim}, indent=1))
+    treino = {"escolhido": chosen, "meta": meta, "cenarios": CENARIOS, "modelos": slim}
+    REPORT_JSON.write_text(json.dumps(treino, indent=1))
+    null = {"quando": meta["quando"], "s0": nulo}
+    avaliacao.NULL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    avaliacao.NULL_PATH.write_text(json.dumps(null))
+    av = avaliacao.write(json.loads(json.dumps(treino)), null)  # chaves como no arquivo
+    args = {"reps_contagem": a.reps_contagem, "logistica": a.logistica, "boosting": a.boosting}
+    registro.append(run_record(res, chosen, meta, av, args, stats), RUNS)
+    REPORT_MD.write_text(report(res, chosen, meta, load_runs()))
     print()
     print(REPORT_MD.read_text())
     return 0

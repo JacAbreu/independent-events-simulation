@@ -148,3 +148,44 @@ func TestDrift(t *testing.T) {
 		t.Fatalf("terço inicial %.3f, terço final %.3f", pf, pl)
 	}
 }
+
+// Complementar (First > 0) dá o mesmo arquivo que gerar tudo de uma vez.
+func TestComplementMatchesFull(t *testing.T) {
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9] = 1.4
+	m := Model{Type: "weighted", Weights: w, ChangeRange: []int{20, 150}}
+	full := gen(t, Config{Seed: 3, Histories: 9, Draws: 200, Model: m, Workers: 3})
+
+	c := Config{Seed: 3, Histories: 4, Draws: 200, Model: m, Workers: 2,
+		Output: filepath.Join(t.TempDir(), "p.u64")}
+	if err := Generate(&c); err != nil {
+		t.Fatal(err)
+	}
+	c.First, c.Histories = 4, 9
+	if err := Generate(&c); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := os.ReadFile(c.Output)
+	if len(a) != len(full)*8 {
+		t.Fatalf("tamanho %d, esperado %d", len(a), len(full)*8)
+	}
+	f, _ := os.Open(c.Output)
+	defer f.Close()
+	for h := range 9 {
+		x, _ := ReadAt(f, 200, h)
+		for i, v := range x {
+			if v != full[h*200+i] {
+				t.Fatalf("histórico %d, concurso %d difere do gerado de uma vez", h, i)
+			}
+		}
+	}
+	// complemento sem o arquivo base é erro
+	bad := Config{Seed: 3, Histories: 9, First: 4, Draws: 200, Model: m,
+		Output: filepath.Join(t.TempDir(), "x.u64")}
+	if Generate(&bad) == nil {
+		t.Fatal("complemento sem arquivo base deveria falhar")
+	}
+}

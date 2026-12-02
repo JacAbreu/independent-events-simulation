@@ -23,6 +23,11 @@ um após o outro: tamanho = `histories × draws × 8` bytes. O Python lê com
   resultado não depende de `workers`. Cada worker grava na posição fixa do arquivo
   (RAM ≈ draws × 8 bytes por worker).
 
+- `first` (opcional): gera só os históricos `first..histories-1` num arquivo que já tem
+  os `first` primeiros (complemento). O resultado é idêntico a gerar tudo de uma vez.
+  O Python guarda a configuração em `data/synth/<nome>.json` para decidir entre
+  reaproveitar, complementar ou refazer (`megalearn.synth.generate`).
+
 Saída: `{"version": "megalearn/1", "config": {...}}`.
 
 ## `eval`
@@ -35,6 +40,9 @@ Saída: `{"version": "megalearn/1", "config": {...}}`.
 - `type`: `null` (10% sempre) ou `bayes` (média a posteriori beta-binomial, igual a
   `megasena.bayes.fit_counts`). Walk-forward idêntico a `megasena.forecast.walk_forward`
   (teste `test_go_matches_explorer_on_real_draws`).
+
+- `first` (opcional): avalia só os históricos `first..histories-1`; `scores[modelo]`
+  tem `histories − first` itens. Usado pelo cache de pontuações (`megalearn.cache`).
 
 Saída: `scores[modelo][h] = {"delta_log_loss", "delta_brier", "cells"}`, por célula
 (concurso × dezena), positivo = modelo melhor que o nulo.

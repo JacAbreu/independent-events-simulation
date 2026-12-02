@@ -41,6 +41,14 @@ type Spec struct {
 	// concursos anteriores a eles; a de menor log-loss é usada no bloco.
 	Windows []int `json:"windows,omitempty"`
 	Val     int   `json:"val,omitempty"`
+	// Só changepoint (ver changepoint.go); zero = padrão. Grid: espaçamento dos
+	// pontos candidatos (50); Kappa: concentração da Beta do viés (200, desvio ≈ 2
+	// pontos); PiFair: prob. a priori de cada dezena seguir justa após o ponto (0,9);
+	// PNull: prob. a priori de não haver mudança nenhuma (0,5).
+	Grid   int     `json:"grid,omitempty"`
+	Kappa  float64 `json:"kappa,omitempty"`
+	PiFair float64 `json:"pi_fair,omitempty"`
+	PNull  float64 `json:"p_null,omitempty"`
 }
 
 // Validate confere a especificação.
@@ -62,6 +70,10 @@ func (s *Spec) Validate() error {
 				return fmt.Errorf("modelo %s: janela negativa", s.Name)
 			}
 		}
+	case "changepoint":
+		if s.Grid < 0 || s.Kappa < 0 || s.PiFair < 0 || s.PiFair >= 1 || s.PNull < 0 || s.PNull >= 1 {
+			return fmt.Errorf("modelo %s: changepoint exige grid ≥ 0, kappa ≥ 0, 0 ≤ pi_fair < 1 e 0 ≤ p_null < 1", s.Name)
+		}
 	case "logistic":
 		if s.Train <= MinT {
 			return fmt.Errorf("modelo %s: logistic exige train > %d", s.Name, MinT)
@@ -70,7 +82,7 @@ func (s *Spec) Validate() error {
 			return fmt.Errorf("modelo %s: lambda negativo", s.Name)
 		}
 	default:
-		return fmt.Errorf("modelo %s: type %q, use null, bayes, bayes_auto ou logistic", s.Name, s.Type)
+		return fmt.Errorf("modelo %s: type %q, use null, bayes, bayes_auto, changepoint ou logistic", s.Name, s.Type)
 	}
 	if s.Train < 1 || s.Test < 1 || s.Step < 1 {
 		return fmt.Errorf("modelo %s: train, test e step precisam ser ≥ 1", s.Name)
@@ -86,6 +98,10 @@ type Score struct {
 	MeanRank     float64   `json:"mean_rank"` // posição média das sorteadas no ranking (acaso: 30,5)
 	Top6Hits     float64   `json:"top6_hits"` // acertos médios das 6 dezenas mais prováveis (acaso: 0,6)
 	MeanWindow   float64   `json:"mean_window,omitempty"` // bayes_auto: janela média escolhida (em concursos)
+	// changepoint, no último bloco: probabilidade a posteriori de haver viés e o
+	// ponto de mudança médio (índice 0-based do concurso), dado que há viés.
+	PBias    float64 `json:"p_bias,omitempty"`
+	ChangeAt float64 `json:"change_at,omitempty"`
 	// Segments: as mesmas métricas restritas a subconjuntos de concursos (ex.: desde 2013, Mega da Virada).
 	Segments map[string]Score `json:"segments,omitempty"`
 	Coef         []float64 `json:"coef,omitempty"`
@@ -323,6 +339,20 @@ func Run(s *Spec, h []uint64, segs ...Segment) Score {
 		r := sc.result()
 		r.Coef = beta
 		return r
+	case "changepoint":
+		cum := cumCounts(h)
+		var st cpState
+		for b0 := 0; b0 < n-s.Train; b0 += s.Step {
+			b := b0 + s.Train
+			c := min(b+s.Test, n)
+			st = changepointPredict(s, cum, b, &p)
+			for t := b; t < c; t++ {
+				sc.add(&p, h[t], t)
+			}
+		}
+		r := sc.result()
+		r.PBias, r.ChangeAt = st.pBias, st.tauAvg
+		return r
 	case "bayes_auto":
 		cum := cumCounts(h)
 		wsum, blocks := 0.0, 0
@@ -382,6 +412,10 @@ func Predict(s *Spec, h []uint64) ([nBalls]float64, []float64) {
 	case s.Type == "bayes" && len(h) > 0:
 		cum := cumCounts(h)
 		bayesRange(cum, start(len(h), s.window()), len(h), &p)
+		return p, nil
+	case s.Type == "changepoint" && len(h) > 0:
+		cum := cumCounts(h)
+		changepointPredict(s, cum, len(h), &p)
 		return p, nil
 	case s.Type == "bayes_auto" && len(h) > s.Val:
 		cum := cumCounts(h)

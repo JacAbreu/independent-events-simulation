@@ -10,9 +10,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
-	"math"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"runtime"
 	"sync"
@@ -25,11 +25,13 @@ import (
 const version = "megalearn/1"
 
 type evalConfig struct {
-	Input     string    `json:"input"`
-	Draws     int       `json:"draws"`
-	Histories int       `json:"histories"`
-	Models    []wf.Spec `json:"models"`
-	Workers   int       `json:"workers,omitempty"`
+	Input     string `json:"input"`
+	Draws     int    `json:"draws"`
+	Histories int    `json:"histories"`
+	// First: avalia só os históricos First..Histories-1 (complemento de um cache).
+	First   int       `json:"first,omitempty"`
+	Models  []wf.Spec `json:"models"`
+	Workers int       `json:"workers,omitempty"`
 	// Segments: nome → índices 0-based dos concursos a pontuar à parte (os mesmos em todo histórico).
 	Segments map[string][]int `json:"segments,omitempty"`
 }
@@ -78,6 +80,9 @@ func eval(path string) error {
 	if c.Input == "" || c.Draws < 1 || c.Histories < 1 || len(c.Models) == 0 {
 		return fmt.Errorf("eval: input, draws, histories e models são obrigatórios")
 	}
+	if c.First < 0 || c.First >= c.Histories {
+		return fmt.Errorf("eval: first precisa estar em 0..histories-1")
+	}
 	for i := range c.Models {
 		if err := c.Models[i].Validate(); err != nil {
 			return err
@@ -112,7 +117,7 @@ func eval(path string) error {
 	}
 	out := evalOutput{Version: version, Config: c, Scores: map[string][]wf.Score{}}
 	for _, m := range c.Models {
-		out.Scores[m.Name] = make([]wf.Score, c.Histories)
+		out.Scores[m.Name] = make([]wf.Score, c.Histories-c.First)
 	}
 	jobs := make(chan int)
 	errs := make(chan error, c.Workers)
@@ -128,12 +133,12 @@ func eval(path string) error {
 					return
 				}
 				for i := range c.Models {
-					out.Scores[c.Models[i].Name][h] = wf.Run(&c.Models[i], hist, segs...)
+					out.Scores[c.Models[i].Name][h-c.First] = wf.Run(&c.Models[i], hist, segs...)
 				}
 			}
 		}()
 	}
-	for h := range c.Histories {
+	for h := c.First; h < c.Histories; h++ {
 		jobs <- h
 	}
 	close(jobs)

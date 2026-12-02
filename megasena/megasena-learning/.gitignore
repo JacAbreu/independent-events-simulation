@@ -4,3 +4,5 @@ __pycache__/
 go/bin/
 # históricos sintéticos: refeitos por script (megalearn.controles), ~25 MB cada
 data/synth/
+# pontuações por histórico sintético: refeitas por script quando a chave muda
+data/cache/

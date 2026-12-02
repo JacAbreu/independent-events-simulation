@@ -1,6 +1,6 @@
 # Treino dos modelos (exploratório)
 
-Gerado por `python -m megalearn.treino` em 01/12/2026 09:49 (433 s de CPU). Concursos reais 1–3091.
+Gerado por `python -m megalearn.treino` em 01/12/2026 17:28 (0 s de CPU, pico de 177 MB). Concursos reais 1–3091. Históricos sintéticos: 21000 pontuações reaproveitadas de rodadas anteriores, 0 calculadas agora.
 
 ## Cenários sintéticos (viés plantado)
 
@@ -19,12 +19,12 @@ Poder = fração dos históricos do cenário em que o modelo supera o quantil 95
 
 | Modelo | Históricos | todo_forte | todo_fracos | todo_crescente | ponto_aleatorio | ponto_2013 | ponto_recente | Média do todo | Média de um ponto em diante |
 |---|---|---|---|---|---|---|---|---|---|
-| bayes_expansivel **(escolhido: aprendizado do todo, aprendizado de um ponto em diante)** | 500 | 72,6% | 99,8% | 10,2% | 28,6% | 23,8% | 7,8% | 60,9% | 20,1% |
+| bayes_expansivel | 500 | 72,6% | 99,8% | 10,2% | 28,6% | 23,8% | 7,8% | 60,9% | 20,1% |
 | bayes_movel | 500 | 22,0% | 70,4% | 5,4% | 12,2% | 9,6% | 7,6% | 32,6% | 9,8% |
 | bayes_1000 | 500 | 42,4% | 95,0% | 9,2% | 23,2% | 21,6% | 8,0% | 48,9% | 17,6% |
 | bayes_1500 | 500 | 53,6% | 98,8% | 9,0% | 26,4% | 24,0% | 7,0% | 53,8% | 19,1% |
 | bayes_auto | 500 | 36,4% | 94,4% | 8,6% | 16,6% | 17,6% | 6,6% | 46,5% | 13,6% |
-| logistica | 50 | 14,0% | 82,0% | 4,0% | 8,0% | 12,0% | 16,0% | 33,3% | 12,0% |
+| bayes_ponto **(escolhido: aprendizado do todo, aprendizado de um ponto em diante)** | 500 | 88,2% | 99,6% | 10,4% | 45,0% | 42,0% | 15,4% | 66,1% | 34,1% |
 
 ## Nos concursos reais (1–3091)
 
@@ -37,7 +37,7 @@ Poder = fração dos históricos do cenário em que o modelo supera o quantil 95
 | bayes_1000 | 2,45e-05 | 0,002 | 30,15 | 0,620 |
 | bayes_1500 | 2,13e-05 | 0,002 | 30,21 | 0,597 |
 | bayes_auto | 4,66e-06 | 0,048 | 30,11 | 0,623 |
-| logistica | -3,80e-06 | 0,039 | 30,31 | 0,618 |
+| bayes_ponto | 1,41e-05 | 0,004 | 30,24 | 0,613 |
 
 ## Os mesmos modelos em recortes dos concursos reais
 
@@ -50,7 +50,7 @@ O modelo aprende sempre com todo o passado disponível; muda só quais concursos
 | bayes_1000 | 2,45e-05 | 0,002 | 33,2% | 4,47e-05 | 0,002 | 31,6% | -1,49e-04 | 0,898 | 15,7% |
 | bayes_1500 | 2,13e-05 | 0,002 | 36,5% | 4,54e-05 | 0,002 | 38,1% | -1,83e-04 | 0,952 | 16,5% |
 | bayes_auto | 4,66e-06 | 0,048 | 30,0% | 1,68e-05 | 0,014 | 30,3% | 2,10e-04 | 0,040 | 16,2% |
-| logistica | -3,80e-06 | 0,039 | 22,7% | 8,61e-06 | 0,078 | 20,7% | -1,40e-04 | 0,804 | 6,7% |
+| bayes_ponto | 1,41e-05 | 0,004 | 50,1% | 2,98e-05 | 0,002 | 53,3% | -4,27e-05 | 0,754 | 19,0% |
 
 A Mega da Virada tem só 18 concursos (1.080 células, contra 155 mil no total): compare o poder médio dela com o do total. O que muda na Virada é sobretudo o comportamento dos apostadores (não acumula, muito mais apostas), que afeta a divisão do prêmio (etapa 5 do explorer); se o equipamento ou o procedimento do sorteio difere, está a verificar.
 
@@ -60,24 +60,37 @@ A Mega da Virada tem só 18 concursos (1.080 células, contra 155 mil no total):
 |---|---|---|---|---|---|---|---|
 | 865 | 1186 | 1093 | 1234 | 1163 | 1097 | 1087 | 1165 |
 
-## Pesos da regressão logística (concursos reais × S0)
+## Onde o bayes_ponto põe o ponto de mudança (no último bloco)
 
-p = fração dos 50 históricos S0 com peso tão ou mais distante da mediana de S0. Bonferroni com 8 coeficientes: p < 0,0063.
+P(viés) = probabilidade a posteriori de haver mudança (contra "sempre justo"); ponto = concurso médio em que o viés começaria, dado que há viés. Em S0 e S1, média entre os históricos. Nos cenários, o ponto plantado: todo = 1; ponto_2013 = 1546; ponto_recente = 2591; aleatório = entre 501 e 2600 (média ≈ 1550).
 
-| Atributo | Peso real | Mediana em S0 | p (vs S0) |
-|---|---|---|---|
-| intercepto | -2,1571 | -2,2017 | 0,176 |
-| log1p_atraso | -0,0177 | +0,0027 | 0,196 |
-| taxa_10 | -0,1098 | +0,0150 | 0,373 |
-| taxa_50 | +0,1158 | -0,0146 | 0,529 |
-| taxa_100 | +0,4948 | -0,0110 | 0,118 |
-| taxa_500 | -0,1164 | -0,0384 | 0,824 |
-| taxa_total | +0,5545 | -0,0108 | 0,216 |
-| saiu_anterior | -0,0745 | +0,0056 | 0,020 |
+| Trilha | P(viés) | Ponto (concurso) |
+|---|---|---|
+| Reais | 92,3% | 1096 |
+| S0 (justo) | 27,2% | – |
+| todo_forte | 90,5% | 522 |
+| todo_fracos | 99,5% | 167 |
+| todo_crescente | 34,5% | 2087 |
+| ponto_aleatorio | 60,2% | 1679 |
+| ponto_2013 | 59,3% | 1769 |
+| ponto_recente | 36,1% | 2177 |
 
 ## Modelos escolhidos para o palpite
 
 Regra fixada antes de rodar, uma por aprendizado: maior poder médio nos cenários da família; empate abaixo de 5 pontos fica com o mais simples; os dados reais não entram. O `palpite` registra os dois.
 
-- Aprendizado do todo: **bayes_expansivel**
-- Aprendizado de um ponto em diante: **bayes_expansivel**
+- Aprendizado do todo: **bayes_ponto**
+- Aprendizado de um ponto em diante: **bayes_ponto**
+
+Correção conjunta (Holm), posição média e acertos do top-6 com z: `reports/avaliacao.md`.
+
+## Evolução entre rodadas
+
+Uma linha por execução de `make treinar` (`reports/treinos.jsonl`, só cresce; últimas 20). Mesmo código, dados e históricos devem dar o mesmo resultado (coluna Resultado). Evidência nova só aparece quando entram concursos novos.
+
+| Quando | Código | Último concurso | Pontuações (reaproveitadas / calculadas) | CPU | RAM | Escolhido (todo) | Poder todo | Poder ponto | p total | Resistem a Holm | p White | Resistem (White) | Resultado |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-01 16:52 | 9144bc4+alterado | 3091 | 0 / 17500 | 307 s | 175 MB | bayes_expansivel | 60,9% | 20,1% | 0,004 | 6 de 15 | – | – | primeira |
+| 2026-12-01 16:58 | 9144bc4+alterado | 3091 | 17500 / 0 | 0 s | 173 MB | bayes_expansivel | 60,9% | 20,1% | 0,004 | 6 de 15 | 0,002 | 6 de 15 | igual à anterior |
+| 2026-12-01 17:12 | 9144bc4+alterado | 3091 | 17500 / 3500 | 129 s | 178 MB | bayes_ponto | 66,1% | 34,1% | 0,004 | 5 de 18 | 0,002 | 8 de 18 | novo (dados, código ou históricos mudaram) |
+| 2026-12-01 17:28 | 9144bc4+alterado | 3091 | 21000 / 0 | 0 s | 177 MB | bayes_ponto | 66,1% | 34,1% | 0,004 | 5 de 18 | 0,002 | 8 de 18 | igual à anterior |

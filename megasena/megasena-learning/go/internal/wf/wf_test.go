@@ -126,3 +126,40 @@ func TestSegments(t *testing.T) {
 		t.Fatalf("%+v", r.Segments)
 	}
 }
+
+// Viés que começa no concurso 1500: o estimador com ponto de mudança acha o ponto
+// sem que ninguém o informe; no sorteio justo, fica com a hipótese nula.
+func TestChangepointFindsChange(t *testing.T) {
+	sp := Spec{Name: "cp", Type: "changepoint", Train: 500, Test: 100, Step: 100}
+	if err := sp.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9] = 1.6 // dezena 10 bem favorecida
+	// um histórico só oscila (num deles o ponto médio sai ~300 depois): média de 4
+	var h []uint64
+	tauSum := 0.0
+	for _, sd := range []uint64{11, 21, 31, 41} {
+		h = hist(3091, nil, sd)
+		copy(h[1500:], hist(3091-1500, w, sd+1))
+		s := Run(&sp, h)
+		if s.DeltaLogLoss <= 0 || s.PBias < 0.99 || math.Abs(s.ChangeAt-1500) > 400 {
+			t.Fatalf("seed %d: ΔLL %.2e, P(viés) %.3f, ponto %.0f", sd, s.DeltaLogLoss, s.PBias, s.ChangeAt)
+		}
+		tauSum += s.ChangeAt
+	}
+	if m := tauSum / 4; math.Abs(m-1500) > 150 {
+		t.Fatalf("ponto médio %.0f, esperado perto de 1500", m)
+	}
+	f := Run(&sp, hist(3091, nil, 13))
+	if f.PBias > 0.5 || math.Abs(f.DeltaLogLoss) > 2e-4 {
+		t.Fatalf("justo: ΔLL %.2e, P(viés) %.3f", f.DeltaLogLoss, f.PBias)
+	}
+	p, _ := Predict(&sp, h)
+	if p[9] < 0.12 {
+		t.Fatalf("previsão da dezena 10 = %.3f, esperado bem acima de 0,1", p[9])
+	}
+}

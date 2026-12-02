@@ -49,11 +49,15 @@ recortes, cada um com o seu p contra S0: **total** (501–3091), **desde 2013** 
 
 ## Regras específicas
 
+- Terminologia: "modelo" é um estimador clássico (regra que dá a probabilidade de cada dezena no
+  próximo concurso). Acrescentar um não é "estratégia nova": dizer **variante de estimação**
+  (ver README, "Terminologia: modelo quer dizer estimador clássico").
+
 - Validação só temporal (walk-forward), hiperparâmetros ajustados dentro da janela de
   treino. Nunca k-fold aleatório.
 - Métricas: log-loss e Brier contra o nulo, calibração. Sem peso de classe (estraga a
   calibração). Acurácia só como ilustração da taxa base.
-- Todo modelo novo roda em R, S0 e S1 com o mesmo código. Os históricos sintéticos usam
+- Toda variante de estimação acrescentada roda em R, S0 e S1 com o mesmo código. Os históricos sintéticos usam
   as mesmas seeds registradas no script.
 - Não tocar nos concursos 3092+ fora do teste confirmatório registrado em `reports/hipoteses.md`.
 
@@ -86,9 +90,13 @@ O usuário faz os próprios commits.
 - [x] **`make treinar` com banco de cenários** (01/12/2026): 4 cenários S1, modelos de contagem com janelas 1000/1500 e `bayes_auto`; boosting opcional (`--boosting N`); Go com 4 workers. Pico 180 MB, 225 s de CPU. Resultado em `reports/treino.md`.
 - [x] **Dois aprendizados (todo × de um ponto em diante) e recortes total / desde 2013 / Virada** (01/12/2026). 431 s de CPU, pico 182 MB.
 - [x] **Curva de poder** (`make poder`, `reports/poder.md`, 01/12/2026): 80% de poder só com viés ≥ 14% desde o início; com ponto de mudança desconhecido, nem 15% chega a 80%. O achado real (~11,8%) teria cerca de 30% de poder.
-- [ ] **Correção conjunta dos p-valores nos dados reais** (divergência com White, 2000; ver README, "Embasamento acadêmico", item 13): p do máximo entre modelos e recortes contra S0, ou Holm sobre os 18 p-valores.
-- [ ] **Modelo de ponto de mudança** (lacuna, item 14): média bayesiana sobre os pontos possíveis (como o M4 do explorer) ou BOCPD (Adams e MacKay, 2007).
-- [ ] **Modelo com esquecimento exponencial** (lacuna, item 15, *concept drift*): contagem com pesos que decaem com a idade, em Go.
+- [x] **Holm sobre os p-valores reais** (`make avaliar`, `reports/avaliacao.md`, 01/12/2026): 6 de 15 resistem (total e desde 2013; expansivel, 1000, 1500); top-6 sem ganho (z −0,4 a +1,7).
+- [x] **Reaproveitamento e registro** (01/12/2026): históricos com configuração em `data/synth/<nome>.json` (reaproveita ou complementa com `first`), pontuações em `data/cache/scores/`, uma linha por execução em `reports/treinos.jsonl` e seção "Evolução" no `treino.md`.
+- [x] **Reality check de White (2000)** (item 13, 01/12/2026): passo a passo de Romano e Wolf (2005), t padronizado por S0 (Hansen, 2005); `data/cache/nulo_s0.json` gravado pelo treino. p = 0,002 (piso), 6 de 15 resistem, os mesmos do Holm.
+- [ ] **Pacote dos históricos para repassar** (`make pacote`): `.u64.zst` + manifesto com seeds, configuração, commit e SHA-256; destino (Zenodo, release do GitHub ou só manifesto) a decidir pelo usuário.
+- [x] **Variante de estimação com ponto de mudança** (item 14, 01/12/2026): `bayes_ponto` (`go/internal/wf/changepoint.go`), média bayesiana sobre pontos a cada 50 concursos + hipótese sem viés, prior esparso por dezena (π = 0,9, κ = 200). Poder 66% (todo) e 34% (ponto), escolhido nos dois. Localiza mal o ponto (média dos sintéticos erra centenas de concursos). Curva de poder (`make poder`, com cache): ganha com viés ≥ 13%, empata ou perde com 11–12% (o tamanho do achado real); considerar no pré-registro do HL1.
+- [x] **Cache conferido por amostra** (01/12/2026): mudança no Go não invalida o cache; reavalia 3 históricos por entrada e mantém se idênticos.
+- [ ] **Variante de estimação com esquecimento exponencial** (lacuna, item 15, *concept drift*): contagem com pesos que decaem com a idade, em Go.
 - [x] **Custo do treino:** logística agora opcional (`--logistica N`), como o boosting.
 - [ ] **Pré-registrar HL1** em `reports/hipoteses.md` antes de usar 3092–3541: modelos, métrica, correção conjunta com H1.
 - [ ] **Palpite com várias apostas (opcional):** `make palpite APOSTAS=20 DEZENAS=6` ou `APOSTAS=2 DEZENAS=9`.

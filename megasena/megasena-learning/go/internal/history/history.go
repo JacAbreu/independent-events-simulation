@@ -38,16 +38,23 @@ type Model struct {
 type Config struct {
 	Seed      uint64 `json:"seed"`
 	Histories int    `json:"histories"`
-	Draws     int    `json:"draws"`
-	Model     Model  `json:"model"`
-	Workers   int    `json:"workers,omitempty"`
-	Output    string `json:"output"`
+	// First: gera só os históricos First..Histories-1, mantendo os anteriores do
+	// arquivo (complemento). Como o histórico h depende só de (Seed, h), o arquivo
+	// final é idêntico ao gerado de uma vez.
+	First   int    `json:"first,omitempty"`
+	Draws   int    `json:"draws"`
+	Model   Model  `json:"model"`
+	Workers int    `json:"workers,omitempty"`
+	Output  string `json:"output"`
 }
 
 // Validate confere a configuração e preenche os padrões.
 func (c *Config) Validate() error {
 	if c.Histories < 1 || c.Draws < 1 {
 		return fmt.Errorf("histories e draws precisam ser ≥ 1")
+	}
+	if c.First < 0 || c.First >= c.Histories {
+		return fmt.Errorf("first precisa estar em 0..histories-1")
 	}
 	if c.Output == "" {
 		return fmt.Errorf("output é obrigatório")
@@ -144,11 +151,27 @@ func Generate(c *Config) error {
 	if c.Model.Type == "weighted" {
 		w, _ = draw.NewWeighted(c.Model.Weights)
 	}
-	f, err := os.Create(c.Output)
+	flag := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	if c.First > 0 {
+		flag = os.O_WRONLY // complemento: o arquivo precisa existir com os First primeiros
+		st, err := os.Stat(c.Output)
+		if err != nil {
+			return err
+		}
+		if want := int64(c.First) * int64(c.Draws) * 8; st.Size() < want {
+			return fmt.Errorf("%s tem %d bytes, menos que os %d históricos de first", c.Output, st.Size(), c.First)
+		}
+	}
+	f, err := os.OpenFile(c.Output, flag, 0o644)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if c.First > 0 { // descarta o que houver depois de Histories (não deve haver)
+		if err := f.Truncate(int64(c.Histories) * int64(c.Draws) * 8); err != nil {
+			return err
+		}
+	}
 	jobs := make(chan int)
 	errs := make(chan error, c.Workers)
 	var wg sync.WaitGroup
@@ -168,7 +191,7 @@ func Generate(c *Config) error {
 			}
 		}()
 	}
-	for h := range c.Histories {
+	for h := c.First; h < c.Histories; h++ {
 		jobs <- h
 	}
 	close(jobs)

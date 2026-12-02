@@ -4,7 +4,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: setup go test controles palpite conferir treinar poder
+.PHONY: setup go test controles palpite conferir treinar avaliar poder
 
 setup:  ## instala o explorer e este pacote no venv (editáveis) e compila o Go
 	$(MAKE) -C ../megasena-explorer setup VENV=$(VENV)
@@ -28,8 +28,11 @@ palpite: go  ## pede ao modelo um palpite para o próximo concurso e registra: m
 conferir:  ## confere os palpites registrados (rode antes `make -C ../megasena-explorer atualizar`)
 	$(PY) -m megalearn.conferir
 
-treinar: go  ## treina os modelos de contagem em R (total, desde 2013, Virada), S0 e 6 cenários S1; logística e boosting opcionais (--logistica N, --boosting N)
+treinar: go  ## (reaproveita históricos e pontuações de rodadas anteriores; registra em reports/treinos.jsonl) treina os modelos de contagem em R (total, desde 2013, Virada), S0 e 6 cenários S1; logística e boosting opcionais (--logistica N, --boosting N)
 	$(PY) -m megalearn.treino
 
-poder: go  ## curva de poder: viés de 11% a 15% numa dezena, nos dois aprendizados (~1 min de CPU)
+avaliar:  ## houve aprendizado? Holm sobre os p-valores reais, z da posição e do top-6 (lê reports/treino.json; segundos)
+	$(PY) -m megalearn.avaliacao
+
+poder: go  ## curva de poder: viés de 11% a 15% numa dezena, nos dois aprendizados, modelo escolhido + contagens (com cache: ~25 s de CPU)
 	$(PY) -m megalearn.poder
