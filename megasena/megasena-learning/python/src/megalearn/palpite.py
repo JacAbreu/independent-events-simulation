@@ -120,7 +120,8 @@ def show_user(rec: dict, p: np.ndarray) -> None:
     fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
     r = ranks(p)
     top = pick(p, 6)
-    print(f"Suas apostas para o concurso {rec['concurso']}, vistas pelo modelo {rec['modelo']['name']}\n")
+    alvo = f"a Mega da Virada {rec['virada']}" if rec.get("virada") else f"o concurso {rec['concurso']}"
+    print(f"Suas apostas para {alvo}, vistas pelo modelo {rec['modelo']['name']}\n")
     print(f"  {'aposta':<20}{'acertos esperados':>18}{'posição média':>15}   em comum com o modelo")
     for b in rec["apostas"]:
         idx = np.array(b) - 1
@@ -129,7 +130,8 @@ def show_user(rec: dict, p: np.ndarray) -> None:
     k = len(rec["apostas"][0])
     print(f"\n  Sorteio justo: {k * 0.1:.3f} acertos esperados e posição média 30,5 para qualquer aposta.")
     print(f"  Palpite do modelo: {fmt(top)} ({p[np.array(top) - 1].sum():.3f} acertos esperados).")
-    print("\nRegistrado. Depois do sorteio, `make conferir` mostra os acertos das suas apostas ao lado")
+    after = "make conferir-virada" if rec.get("virada") else "make conferir"
+    print(f"\nRegistrado. Depois do sorteio, `{after}` mostra os acertos das suas apostas ao lado")
     print("do palpite do modelo e da aposta aleatória.")
 
 
@@ -139,6 +141,9 @@ def main(argv=None) -> int:
     ap.add_argument("--modelo", help="padrão: o escolhido pelo último `make treinar`")
     ap.add_argument("--concurso", type=int, help="concurso alvo (padrão: o próximo depois do último nos dados)")
     ap.add_argument("--minhas", help='registra as suas apostas, separadas por "/", para conferir depois')
+    ap.add_argument("--virada", type=int, nargs="?", const=-1, metavar="ANO",
+                    help="com --minhas: apostas para a Mega da Virada do ANO (padrão: a deste ano); "
+                         "o número do concurso é resolvido pela data quando ele for sorteado")
     ap.add_argument("--comprado", help='horário do comprovante da Caixa, "dd/mm/aaaa hh:mm" (com --minhas); '
                                        "permite registrar depois do sorteio")
     a = ap.parse_args(argv)
@@ -157,6 +162,28 @@ def main(argv=None) -> int:
             ap.error(f'--comprado inválido: {a.comprado!r} (use "dd/mm/aaaa hh:mm")')
         if bought > datetime.now(TZ):
             ap.error("--comprado está no futuro")
+    if a.virada is not None:
+        if not a.minhas:
+            ap.error("--virada só vale com --minhas")
+        from .conferir import virada_concurso, virada_year_default
+        ano = virada_year_default() if a.virada == -1 else a.virada
+        vc = virada_concurso(io.load_clean().set_index("Concurso"), ano)
+        if vc is not None and not bought:
+            print(f"A Mega da Virada {ano} já foi sorteada (concurso {vc}). Para registrar depois do sorteio, "
+                  "informe o horário do comprovante com --comprado.", file=sys.stderr)
+            return 1
+        spec = models.spec(next(iter(default_models().values())))
+        rec = user_record(vc, parse_bets(a.minhas), spec, p := probabilities(spec), datetime.now(TZ))
+        rec["virada"] = ano
+        if bought:
+            rec["comprado_em"] = bought.isoformat(timespec="seconds")
+        if any(r.get("tipo") == "usuario" and r.get("virada") == ano and r["apostas"] == rec["apostas"]
+               for r in registro.load()):
+            print(f"Essas apostas já estão registradas para a Mega da Virada {ano}.")
+            return 0
+        registro.append(rec)
+        show_user(rec, p)
+        return 0
     if alvo <= last and not bought:
         print(f"O concurso {alvo} já foi sorteado (os dados vão até o {last}). "
               "Palpite só vale para concurso futuro.", file=sys.stderr)

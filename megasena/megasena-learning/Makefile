@@ -4,7 +4,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: setup go test controles palpite apostas conferir treinar avaliar poder
+.PHONY: setup go test controles palpite apostas virada conferir conferir-virada treinar avaliar poder
 
 setup:  ## instala o explorer e este pacote no venv (editáveis) e compila o Go
 	$(MAKE) -C ../megasena-explorer setup VENV=$(VENV)
@@ -29,6 +29,14 @@ apostas: go  ## registra as SUAS apostas: make apostas APOSTAS="01 02 03 04 05 0
 	@test -n "$(APOSTAS)" || { echo 'Informe as apostas: make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12"'; \
 	  echo '  separadas por "/"; CONCURSO= (padrão: o próximo); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
 	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" $(if $(CONCURSO),--concurso $(CONCURSO)) $(if $(COMPRADO),--comprado "$(COMPRADO)")
+
+virada: go  ## registra as SUAS apostas da Mega da Virada: make virada APOSTAS="01 02 03 04 05 06/..." [ANO=2026] [COMPRADO="31/12/2026 15:00"]
+	@test -n "$(APOSTAS)" || { echo 'Informe as apostas: make virada APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12"'; \
+	  echo '  separadas por "/"; ANO= (padrão: a edição deste ano); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
+	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" --virada $(ANO) $(if $(COMPRADO),--comprado "$(COMPRADO)")
+
+conferir-virada:  ## confere só a Mega da Virada: make conferir-virada [ANO=2026] (rode antes `make -C ../megasena-explorer atualizar`)
+	$(PY) -m megalearn.conferir --virada $(ANO)
 
 conferir:  ## confere os palpites registrados (rode antes `make -C ../megasena-explorer atualizar`)
 	$(PY) -m megalearn.conferir

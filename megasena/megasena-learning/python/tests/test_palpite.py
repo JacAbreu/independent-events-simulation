@@ -106,3 +106,33 @@ def test_user_bets_with_receipt(tmp_path, monkeypatch):
     assert len(registro.load(path)) == 1
     with pytest.raises(SystemExit):
         palpite.main(["--minhas", "1 2 3 4 5 6", "--comprado", "31/12/2099 10:00"])
+
+
+def test_virada_resolves_by_date():
+    from megasena import io
+    df = io.load_clean().set_index("Concurso")
+    assert conferir.virada_concurso(df, 2024) == 2810          # 31/12/2024
+    assert conferir.virada_concurso(df, 2025) == 2955          # sorteada em 01/01/2026
+    assert conferir.virada_concurso(df, 2026) is None          # ainda não sorteada
+    assert conferir.virada_year_default(date(2026, 12, 8)) == 2026
+    assert conferir.virada_year_default(date(2027, 1, 1)) == 2026
+
+
+def test_virada_register_and_check(tmp_path, monkeypatch, capsys):
+    from megalearn import registro
+    path = tmp_path / "palpites.jsonl"
+    monkeypatch.setattr(registro, "PATH", path)
+    assert palpite.main(["--minhas", "1 2 3 4 5 6", "--virada", "2026"]) == 0
+    rec = registro.load(path)[0]
+    assert rec["virada"] == 2026 and rec["concurso"] is None
+    assert palpite.main(["--minhas", "1 2 3 4 5 6", "--virada", "2026"]) == 0      # não duplica
+    assert len(registro.load(path)) == 1
+    assert palpite.main(["--minhas", "1 2 3 4 5 6", "--virada", "2024"]) == 1      # já sorteada, sem comprovante
+    # edição já sorteada, com comprovante: o conferir resolve o concurso pela data
+    assert palpite.main(["--minhas", "10 20 30 40 50 60", "--virada", "2024", "--comprado", "31/12/2024 15:00"]) == 0
+    capsys.readouterr()
+    assert conferir.main(["--virada", "2024"]) == 0
+    out = capsys.readouterr().out
+    assert "MEGA DA VIRADA 2024: concurso 2810" in out and "CONCURSO 2810" in out and "MEGA DA VIRADA ===" in out
+    assert conferir.main(["--virada", "2026"]) == 0
+    assert "Mega da Virada 2026: aguardando o sorteio" in capsys.readouterr().out

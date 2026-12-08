@@ -73,7 +73,11 @@ o modelo e os hiperparâmetros continuam os escolhidos em 1–3091, nunca escolh
 3092+. Desde 02/12/2026 o `palpite` também registra **estratégias de comparação**
 (`megalearn.estrategias`, `tipo: "estrategia"`): quadras mais repetidas, quentes (todo o
 histórico e últimos 100), atrasadas, repetir o último concurso e uma segunda aleatória.
-São regras fixas, não modelos; servem de placar no `conferir`. Aposta do usuário registrada depois do sorteio só conta com `comprado_em` (horário do
+São regras fixas, não modelos; servem de placar no `conferir`.
+Números do usuário: `make apostas APOSTAS="../.."` (próximo concurso) e `make virada APOSTAS="../.."`
+(Mega da Virada; registro com `virada: ANO` e `concurso: null`, resolvido pela data 31/12 ou 01/01
+quando sorteada, porque o número do concurso não é conhecido de antemão). `make conferir-virada [ANO=]`
+mostra só a Virada. Aposta do usuário registrada depois do sorteio só conta com `comprado_em` (horário do
 comprovante da Caixa) antes do horário do sorteio. `make conferir` pontua os palpites
 já sorteados (acertos, posição média das sorteadas no ranking, ΔLL) e o acumulado.
 O registro só cresce, nunca é editado; palpite gravado depois das 11h do dia do sorteio

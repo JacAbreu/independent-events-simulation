@@ -11,7 +11,8 @@ Palpite registrado depois do horário do sorteio não conta.
 
 from __future__ import annotations
 
-from datetime import datetime, time
+import argparse
+from datetime import date, datetime, time, timedelta
 
 import numpy as np
 
@@ -75,10 +76,23 @@ def traits(b: list[int]) -> tuple[int, int, int, int]:
             sum(1 for x, y in zip(b, b[1:]) if y == x + 1))
 
 
+def virada_year_default(today: date | None = None) -> int:
+    """Edição da Mega da Virada em jogo: a do ano corrente (a de 01/01 ainda é a do ano anterior)."""
+    return ((today or datetime.now(TZ).date()) - timedelta(days=1)).year
+
+
+def virada_concurso(df, ano: int) -> int | None:
+    """Concurso da Mega da Virada de `ano` (sorteio em 31/12/ano ou 01/01/ano+1), se já está nos dados."""
+    d = df["data"].dt.date
+    hit = df[df["virada"] & ((d == date(ano, 12, 31)) | (d == date(ano + 1, 1, 1)))]
+    return int(hit.index[0]) if len(hit) else None
+
+
 def validate(c: int, row, drawn: list[int], bets: list[tuple[str, list[int]]], models: list) -> None:
     """Validação de um concurso sorteado: todos os palpites contra o resultado."""
     fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
-    print(f"=== VALIDAÇÃO DO CONCURSO {c} ({row['data']:%d/%m/%Y}) ===\n")
+    special = " — MEGA DA VIRADA" if row["virada"] else ""
+    print(f"=== VALIDAÇÃO DO CONCURSO {c} ({row['data']:%d/%m/%Y}){special} ===\n")
     head = f"  {{:<{{w}}}}  {'dezenas ([xx] = saiu no sorteio)':<34}  acertou   prêmio   ímp  baixas  soma  consec"
     exp = "0,6 por aposta de 6"
 
@@ -139,11 +153,26 @@ def validate(c: int, row, drawn: list[int], bets: list[tuple[str, list[int]]], m
 
 
 def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m megalearn.conferir", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--virada", type=int, nargs="?", const=virada_year_default(), metavar="ANO",
+                    help="só a Mega da Virada do ANO (padrão: a edição deste ano)")
+    a = ap.parse_args(argv)
     recs = registro.load()
     if not recs:
         print("Nenhum palpite registrado ainda. Peça um com: python -m megalearn.palpite")
         return 0
     df = io.load_clean().set_index("Concurso")
+    # apostas da Virada registradas antes de se saber o número do concurso: resolve pela data
+    recs = [{**r, "concurso": virada_concurso(df, r["virada"])} if r.get("virada") and r.get("concurso") is None
+            else r for r in recs]
+    if a.virada:
+        vc = virada_concurso(df, a.virada)
+        recs = [r for r in recs if r.get("virada") == a.virada or (vc is not None and r["concurso"] == vc)]
+        print(f"MEGA DA VIRADA {a.virada}: " + (f"concurso {vc}\n" if vc else "ainda não sorteada\n"))
+        if not recs:
+            print(f"Nenhum palpite ou aposta registrada para a Mega da Virada {a.virada}. "
+                  f'Registre com: make virada APOSTAS="..."')
+            return 0
     fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
     done: dict[str, list[dict]] = {}
     pending, late, user = [], [], []
@@ -207,9 +236,10 @@ def main(argv=None) -> int:
               f"{h} acertos, esperado ao acaso {e:.1f}".replace(".", ","))
     for r in late:
         print(f"Concurso {r['concurso']}: palpite registrado em {r['criado_em']}, depois do sorteio — não conta.")
-    waiting: dict[int, list[tuple[str, list[int]]]] = {}
+    waiting: dict[str, list[tuple[str, list[int]]]] = {}
     for r in pending:
-        w = waiting.setdefault(r["concurso"], [])
+        key = f"Concurso {r['concurso']}" if r["concurso"] is not None else f"Mega da Virada {r['virada']}"
+        w = waiting.setdefault(key, [])
         if r.get("tipo") == "usuario":
             w += [("sua aposta", b) for b in r["apostas"]]
         elif r.get("tipo") == "estrategia":
@@ -218,9 +248,9 @@ def main(argv=None) -> int:
             w.append((f"modelo {r['modelo']['name']} {version_of(r)}", r["aposta_modelo"]))
             if ("aleatória (controle)", r["aposta_aleatoria"]) not in w:
                 w.append(("aleatória (controle)", r["aposta_aleatoria"]))
-    for c, w in sorted(waiting.items()):
+    for c, w in waiting.items():
         n = max(len(lb) for lb, _ in w)
-        print(f"\nConcurso {c}: aguardando o sorteio ({len(w)} palpites registrados)")
+        print(f"\n{c}: aguardando o sorteio ({len(w)} palpites registrados)")
         for lb, b in w:
             print(f"  {lb:<{n}}  {fmt(b)}")
     return 0
