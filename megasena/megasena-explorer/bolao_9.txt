@@ -1,0 +1,5 @@
+# 2 APOSTAS DE 9 DEZENAS PELOS CRITÉRIOS DA PESQUISA (seed 20261130; custo de 168 apostas simples)
+# Num sorteio justo toda aposta tem a mesma chance; os critérios só evitam combinações
+# populares (prêmio dividido) e repetição entre as apostas. Gerado por megasena.apostas.
+10 14 22 32 33 35 39 46 53
+11 19 20 37 38 42 44 45 53

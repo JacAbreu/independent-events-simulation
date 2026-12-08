@@ -4,7 +4,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: aprendizado setup go test controles palpite apostas virada conferir conferir-virada treinar avaliar poder
+.PHONY: aprendizado setup go test controles palpite apostas virada conferir conferir-virada treinar avaliar poder bolao
 
 setup:  ## instala o explorer e este pacote no venv (editáveis) e compila o Go
 	$(MAKE) -C ../megasena-explorer setup VENV=$(VENV)
@@ -34,6 +34,9 @@ virada: go  ## registra as SUAS apostas da Mega da Virada: make virada APOSTAS="
 	@test -n "$(APOSTAS)" || { echo 'Informe as apostas: make virada APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12"'; \
 	  echo '  separadas por "/"; PAGA=1 se apostou na Caixa; ANO= (padrão: a edição deste ano); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
 	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" $(if $(PAGA),--paga) --virada $(ANO) $(if $(COMPRADO),--comprado "$(COMPRADO)")
+
+bolao: go  ## apostas de bolão com o modelo aprendido (todos os concursos): make bolao N=2 DEZENAS=9 [SAIDA=bolao_9.txt]
+	$(PY) -m megalearn.bolao --n $(or $(N),2) --dezenas $(DEZENAS) $(if $(SAIDA),--saida "$(SAIDA)")
 
 conferir-virada:  ## confere só a Mega da Virada: make conferir-virada [ANO=2026] (rode antes `make -C ../megasena-explorer atualizar`)
 	$(PY) -m megalearn.conferir --virada $(ANO)

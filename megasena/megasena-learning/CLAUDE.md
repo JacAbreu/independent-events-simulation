@@ -88,7 +88,11 @@ já sorteados (acertos, posição média das sorteadas no ranking, ΔLL) e o acu
 até o último e mostra o estado aprendido (P(viés), ponto de mudança, dezena 10, top-6, maiores mudanças) em
 `reports/aprendizado.md`; usa 3092+ só como treino, sem acertos, ΔLL nem p (isso é do `conferir` e do HL1).
 Um `treinar` com todos os dados não foi feito de propósito: a escolha do modelo não usa dados reais, então
-daria o mesmo modelo, e os p em 3092+ antecipariam o teste confirmatório. O registro só cresce, nunca é editado; palpite gravado depois das 11h do dia do sorteio
+daria o mesmo modelo, e os p em 3092+ antecipariam o teste confirmatório.
+`make bolao N=2 DEZENAS=9 [SAIDA=arq]` (desde 08/12/2026, `megalearn.bolao`): probabilidades do modelo escolhido
+treinado com todos os concursos → pesos de Plackett-Luce (`power.calibrate_weights`, seed 20261208) →
+`megasena.apostas.choose` (sobreposição ≤ 2, ≤ k // 3 dezenas até 31, sem 3 consecutivas, gulosa pela sena do
+modelo). Não grava no registro. Mesma sena de qualquer aposta no sorteio justo. O registro só cresce, nunca é editado; palpite gravado depois das 11h do dia do sorteio
 não conta. Commit antes do sorteio serve de prova de data.
 
 ## Roteiro

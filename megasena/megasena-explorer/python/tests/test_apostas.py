@@ -56,3 +56,20 @@ def test_evaluate_exact_parts(w):
     assert r["fair_sena"] == 2 / apostas.TOTAL
     assert r["dezenas"] == 12 and r["overlap"] == 0 and r["low"] == 6
     assert 0.5 < r["bias_sena"] * apostas.TOTAL / 2 < 2
+
+
+def test_choose_nine(w):
+    pick = apostas.choose(w, 2, k=9)
+    assert len(pick) == 2 and all(len(b) == 9 and len(set(b)) == 9 for b in pick)
+    for b in pick:
+        assert sum(d <= 31 for d in b) <= 3 and apostas.no_three_consecutive(b)
+    assert len(set(pick[0]) & set(pick[1])) <= 2
+    r = apostas.evaluate({"x": pick}, w, apostas.SIM_CHUNK)["x"]
+    assert r["fair_sena"] == 2 * 84 / apostas.TOTAL
+
+
+def test_write_bets(tmp_path):
+    f = tmp_path / "a.txt"
+    apostas.write_bets(str(f), [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12]], "T")
+    rows = [l for l in f.read_text().splitlines() if not l.startswith("#")]
+    assert apostas.parse_bets(rows) == [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12]]

@@ -1,0 +1,5 @@
+# 2 APOSTAS DE 9 DEZENAS COM O MODELO bayes_ponto TREINADO ATÉ O 3095 (custo de 168 apostas simples)
+# Num sorteio justo toda aposta tem a mesma chance; os critérios só evitam combinações
+# populares (prêmio dividido) e repetição entre as apostas. Gerado por megasena.apostas.
+07 10 38 39 43 46 53 59 60
+06 09 10 37 46 51 52 54 58
