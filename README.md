@@ -104,6 +104,9 @@ megasena/megasena-explorer/data/raw/Mega-Sena-Resultado-Dataset.xlsx
 O resultado vai para `data/processed/megasena_limpo.csv`, que **nunca deve ser editado à mão**.
 
 Depois de atualizar, **as análises continuam usando só os concursos 1 a 3091, de propósito**. Os concursos 3092 a 3541 estão reservados para o teste confirmatório da hipótese H1 ([`reports/hipoteses.md`](megasena/megasena-explorer/reports/hipoteses.md)). Analisar esses concursos antes do teste invalidaria o teste.
+A única exceção é a trilha de aprendizado: a versão **atualizada** do palpite e o `make aprendizado` usam os
+concursos novos **só como dados de treino** (contagens), sem calcular acertos, ΔLL nem p neles (veja
+[Palpites registrados e conferência](#palpites-registrados-e-conferência)).
 
 ## Uso
 
@@ -199,11 +202,19 @@ e [`reports/treino.md`](megasena/megasena-learning/reports/treino.md).
 ```bash
 cd megasena/megasena-learning
 make treinar      # treina e avalia os modelos; a 1ª vez ~5 min de CPU, repetida segundos (~180 MB de RAM)
-make avaliar      # houve aprendizado? Holm, reality check de White, posição média e top-6 com z
+make avaliar      # houve aprendizado? Holm, reality check de White, IC do ΔLL, posição média e top-6 com z
 make poder        # curva de poder: quanto viés os modelos conseguem ver
-make palpite      # registra o palpite dos modelos para o próximo concurso (sem apostar)
-make conferir     # depois do sorteio: acertos e comparação com uma aposta aleatória
+make aprendizado  # o que o modelo aprendeu com cada concurso novo desde o 3091 (sem acertos nem p)
+make palpite      # registra os palpites para o próximo concurso: modelo, 2 aleatórias e 5 estratégias (sem apostar)
+make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12" [PAGA=1]   # registra os SEUS números
+make virada  APOSTAS="..." [PAGA=1]   # o mesmo para a Mega da Virada
+make conferir     # depois do sorteio: sorteio real × palpites sugeridos × suas apostas × seus palpites
+make conferir-virada                  # só a Mega da Virada
 ```
+
+O `make treinar` só precisa rodar de novo quando mudam os modelos, os cenários ou as regras de
+escolha: com os mesmos dados ele dá o mesmo resultado. Os concursos novos entram pelo `palpite`
+(versão atualizada) e pelo `aprendizado`.
 
 O treino reaproveita o que já foi calculado: cada histórico sintético depende só da seed e
 do seu índice, então os arquivos (`data/synth/`) e as pontuações de cada histórico
@@ -212,6 +223,41 @@ reaproveita; mais históricos pedidos: calcula só os que faltam; código ou cen
 recalcula. Cada execução acrescenta uma linha em
 [`reports/treinos.jsonl`](megasena/megasena-learning/reports/treinos.jsonl), e o `treino.md`
 mostra a evolução entre rodadas (rodada com a mesma entrada precisa dar o mesmo resultado).
+
+### Palpites registrados e conferência
+
+Depois de cada sorteio:
+
+```bash
+make -C ../megasena-explorer atualizar   # baixa o concurso novo (a API da Caixa às vezes demora algumas horas)
+make conferir                            # confere o que foi registrado para ele
+make aprendizado                         # o que o modelo aprendeu com o concurso novo
+make palpite                             # registra os palpites do próximo concurso
+git commit                               # antes do sorteio: o commit é a prova de data
+```
+
+Tudo vai para [`registro/palpites.jsonl`](megasena/megasena-learning/registro/palpites.jsonl), que
+**só cresce**: nada é editado. Um palpite gravado depois das 11h do dia do sorteio não conta.
+
+- **Duas versões do modelo** (desde 02/12/2026): a **congelada**, treinada só com os concursos 1–3091,
+  é o teste fora da amostra limpo; a **atualizada** conta também os concursos sorteados depois. O
+  modelo e os hiperparâmetros são os mesmos nas duas, escolhidos em 1–3091. Como um concurso a mais
+  quase não muda contagens de mais de 3 mil, as duas costumam sugerir as mesmas dezenas
+  ([`reports/aprendizado.md`](megasena/megasena-learning/reports/aprendizado.md) mostra isso concurso a concurso).
+- **Grupos de comparação:** duas apostas aleatórias (controle) e cinco estratégias de regra fixa, escritas
+  antes dos concursos que vão jogar: quadras que mais se repetiram, quentes (todo o histórico e
+  últimos 100), atrasadas, repetir o último concurso. Num sorteio justo, todas acertam em média
+  0,6 dezena por aposta de 6; o placar acumulado mostra se alguma se afasta disso.
+- **Seus números:** `make apostas` registra números escolhidos por você. Com `PAGA=1` eles contam como
+  **apostas pagas**; sem isso, como **palpites seus, não apostados**. Os dois aparecem e se acumulam
+  separados, nunca somados. Registrar de novo os mesmos números com `PAGA=1` marca-os como pagos (uma
+  linha de correção, sem editar a antiga). Aposta registrada depois do sorteio só conta com o horário
+  do comprovante da Caixa (`COMPRADO="dd/mm/aaaa hh:mm"`).
+- **Mega da Virada:** `make virada` aceita registros em dias diferentes, cada um com a sua data. Como o
+  número do concurso não se sabe de antemão, ele é resolvido pela data (31/12 ou 01/01) quando sair.
+- **O `conferir`** mostra, por concurso: 1) o sorteio real; 2) os palpites sugeridos com os acertos
+  marcados; 3) suas apostas pagas; 4) seus palpites; e como o modelo via cada dezena sorteada
+  (posição no ranking, probabilidade, ΔLL). No fim, os acumulados contra o acaso.
 
 ### Terminologia: os dois aprendizados
 
@@ -322,8 +368,17 @@ Esses p-valores são **exploratórios**. Com a correção conjunta sobre os 18 t
   melhor teste (o piso com 500 históricos justos) e **8 de 18** resistem, entre eles o
   `bayes_ponto` no total e desde 2013. Por aproveitar a correlação entre os testes, o *reality
   check* perde menos poder que Holm quando um modelo parecido entra. Nenhum recorte da Virada resiste.
+- **Tamanho do efeito (08/12/2026):** o IC 95% do ΔLL por *bootstrap* sobre concursos contém o zero
+  nos 12 testes de total e desde 2013, inclusive nos que resistem às correções. Não é contradição: o
+  p contra os históricos justos pergunta se um sorteio justo produziria esse ΔLL (num histórico justo
+  o modelo quase não se afasta de 10%, e o ΔLL fica muito concentrado); o IC pergunta se, com as
+  probabilidades que o modelo deu de fato, o ganho sobre o nulo é seguramente positivo. Exemplo,
+  `bayes_1000` no total: ΔLL 2,45e−05, t = 3,9 contra os justos, mas t = 1,1 no *bootstrap*.
+  **Há evidência de que as frequências do passado não foram uniformes, não de que o modelo preveja
+  melhor que o acaso.**
 - **Na prática, nada muda para quem aposta:** as 6 dezenas mais prováveis acertam de 0,594 a
-  0,623 por concurso (o `bayes_ponto`, 0,613), contra 0,6 do acaso.
+  0,623 por concurso (o `bayes_ponto`, 0,613), contra 0,6 do acaso. A posição média das sorteadas
+  no ranking (30,1 a 30,3, contra 30,5) é a mesma informação que a AUC: AUC = (345 − 6 × posição)/324.
 
 O sinal resiste à multiplicidade, mas repete o que deu origem a H1 (as dezenas 10 e 26), nos
 mesmos dados: só o teste confirmatório nos concursos novos pode transformá-lo em evidência. A Virada tem pouco poder, e o que a
@@ -350,12 +405,14 @@ Cada escolha metodológica foi comparada com a literatura em 01/12/2026. As refe
 | 10 | Bonferroni e Benjamini-Hochberg nas 60 dezenas e nos 1.770 pares | FDR (Benjamini e Hochberg, 1995); Holm (1979) é uma versão sequencial do Bonferroni, mais poderosa | ✅ Coerente; Holm poderia substituir o Bonferroni |
 | 11 | Hipóteses registradas antes do teste; confirmação só em dados novos (3092–3541) | O pré-registro separa predição (confirmatória) de pós-dição (exploratória) (Nosek et al., 2018) | ✅ Coerente |
 | 12 | Modelo do palpite escolhido pelo poder nos sintéticos, sem olhar os dados reais | Escolher o melhor modelo nos mesmos dados (*data snooping*) infla o desempenho (White, 2000) | ✅ Coerente na escolha |
-| 13 | p-valor de cada modelo e recorte nos dados reais **sem correção conjunta** (6 modelos × 3 recortes) | O teste para "o melhor de vários modelos supera o nulo?" usa a distribuição do **máximo** sob o nulo, o *reality check* (White, 2000) | ✅ **Resolvido em 01/12/2026:** `make avaliar` aplica Holm e o *reality check* (máximo do ΔLL padronizado contra os históricos justos, passo a passo de Romano e Wolf, 2005); 6 de 15 testes resistem às duas |
+| 13 | p-valor de cada modelo e recorte nos dados reais **sem correção conjunta** (6 modelos × 3 recortes) | O teste para "o melhor de vários modelos supera o nulo?" usa a distribuição do **máximo** sob o nulo, o *reality check* (White, 2000) | ✅ **Resolvido em 01/12/2026:** `make avaliar` aplica Holm e o *reality check* (máximo do ΔLL padronizado contra os históricos justos, passo a passo de Romano e Wolf, 2005); hoje 5 de 18 testes resistem a Holm e 8 de 18 ao passo a passo |
 | 14 | "Aprendizado de um ponto em diante" com janelas fixas | A detecção de ponto de mudança estima o ponto: CUSUM (Page, 1954), Pettitt (1979), métodos offline (Truong et al., 2020) e Bayesiano online (Adams e MacKay, 2007) | ✅ **Resolvido em 01/12/2026:** variante `bayes_ponto`, média bayesiana sobre os pontos possíveis com prior esparso por dezena (no espírito de Adams e MacKay, 2007, com uma só mudança); poder do aprendizado de um ponto em diante de 20% para 34% |
 | 15 | Viés crescente não detectado (cerca de 10% de poder) | Para mudança gradual (*concept drift*), a recomendação são mecanismos de esquecimento, como pesos que decaem com a idade do dado (Gama et al., 2014) | ⚠️ **Lacuna:** falta uma variante de estimação com esquecimento exponencial |
+| 16 | Intervalo de confiança do ΔLL reamostrando **concursos**, não dezenas | O *bootstrap* (Efron, 1979) reamostra unidades independentes; as 60 dezenas de um concurso não são (somam 6). Comparar a perda média de duas previsões pela série de diferenças por período é o teste de Diebold e Mariano (1995) | ✅ Coerente: `make avaliar` desde 08/12/2026 |
+| 17 | Posição média das sorteadas no ranking como métrica de ordenação | A área sob a curva ROC é a probabilidade de um caso positivo ficar acima de um negativo, a estatística de Wilcoxon (Hanley e McNeil, 1982); com 6 sorteadas entre 60, AUC = (345 − 6 × posição média)/324 | ✅ Coerente: as duas são a mesma medida |
 
-**Resumo:** 14 pontos estão de acordo com a literatura (a divergência 13 e a lacuna 14 foram
-resolvidas em 01/12/2026). Resta uma lacuna (15), na lista de tarefas de
+**Resumo:** 16 pontos estão de acordo com a literatura (a divergência 13 e a lacuna 14 foram
+resolvidas em 01/12/2026; 16 e 17 entraram em 08/12/2026). Resta uma lacuna (15), na lista de tarefas de
 [`CLAUDE.md`](megasena/megasena-learning/CLAUDE.md).
 
 ## Estrutura
@@ -379,9 +436,9 @@ Dentro de `megasena/megasena-learning/`:
 ```
 go/cmd/megalearn/    gera históricos sintéticos, atributos, walk-forward e previsão
 go/internal/         histórico, atributos, regressão logística e walk-forward, com testes
-python/src/megalearn/ treino, curva de poder, palpite e conferência
-reports/             treino.md, avaliacao.md, poder.md, treinos.jsonl (evolução) e hipóteses da trilha
-registro/            palpites registrados antes de cada sorteio (só cresce)
+python/src/megalearn/ treino, avaliação, curva de poder, aprendizado, palpite, estratégias e conferência
+reports/             treino.md, avaliacao.md, poder.md, aprendizado.md, treinos.jsonl (evolução) e hipóteses da trilha
+registro/            palpites e números do usuário, registrados antes de cada sorteio (só cresce)
 docs/                investigações técnicas (ex.: vazamento de memória do NumPy 2.4.1)
 ```
 
@@ -402,12 +459,15 @@ Os dados são da Caixa Econômica Federal e não estão cobertos pela licença d
 - Adams, R. P.; MacKay, D. J. C. (2007). Bayesian online changepoint detection. arXiv:0710.3742.
 - Arnold, B. F.; Hogan, D. R.; Colford, J. M.; Hubbard, A. E. (2011). Simulation methods to estimate design power: an overview for applied research. *BMC Medical Research Methodology*, 11, 94. doi:10.1186/1471-2288-11-94.
 - Benjamini, Y.; Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society, Series B*, 57(1), 289–300. doi:10.1111/j.2517-6161.1995.tb02031.x.
+- Diebold, F. X.; Mariano, R. S. (1995). Comparing predictive accuracy. *Journal of Business & Economic Statistics*, 13(3), 253–263.
+- Efron, B. (1979). Bootstrap methods: another look at the jackknife. *The Annals of Statistics*, 7(1), 1–26. doi:10.1214/aos/1176344552.
 - Efron, B.; Morris, C. (1975). Data analysis using Stein's estimator and its generalizations. *Journal of the American Statistical Association*, 70(350), 311–319. doi:10.1080/01621459.1975.10479864.
 - Gama, J.; Žliobaitė, I.; Bifet, A.; Pechenizkiy, M.; Bouchachia, A. (2014). A survey on concept drift adaptation. *ACM Computing Surveys*, 46(4), 44. doi:10.1145/2523813.
 - Genest, C.; Lockhart, R. A.; Stephens, M. A. (2002). χ² and the lottery. *Journal of the Royal Statistical Society, Series D (The Statistician)*, 51(2), 243–257.
 - Gneiting, T.; Raftery, A. E. (2007). Strictly proper scoring rules, prediction, and estimation. *Journal of the American Statistical Association*, 102(477), 359–378. doi:10.1198/016214506000001437.
 - Haigh, J. (1997). The statistics of the National Lottery. *Journal of the Royal Statistical Society, Series A*, 160(2). doi:10.1111/1467-985X.00056.
 - Halmos, P. R. (1939). Invariants of certain stochastic transformations: the mathematical theory of gambling systems. *Duke Mathematical Journal*, 5(2), 461–478. doi:10.1215/S0012-7094-39-00538-7.
+- Hanley, J. A.; McNeil, B. J. (1982). The meaning and use of the area under a receiver operating characteristic (ROC) curve. *Radiology*, 143(1), 29–36. doi:10.1148/radiology.143.1.7063747.
 - Hansen, P. R. (2005). A test for superior predictive ability. *Journal of Business & Economic Statistics*, 23(4), 365–380. doi:10.1198/073500105000000063.
 - Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics*, 6, 65–70.
 - Nosek, B. A.; Ebersole, C. R.; DeHaven, A. C.; Mellor, D. T. (2018). The preregistration revolution. *Proceedings of the National Academy of Sciences*, 115(11), 2600–2606. doi:10.1073/pnas.1708274114.
@@ -423,6 +483,7 @@ Os dados são da Caixa Econômica Federal e não estão cobertos pela licença d
 - **Haigh (1997) e Halmos (1939):** só foi possível ler o resumo ou os metadados; as páginas do Haigh não foram confirmadas.
 - **Page (1954):** algumas listas dão 100–114; o registro com o DOI dá 100–115.
 - **Hansen (2005) e Romano e Wolf (2005):** incluídas em 01/12/2026 com o *reality check*; volume, páginas e DOI citados de memória, a conferir.
+- **Diebold e Mariano (1995), Efron (1979), Hanley e McNeil (1982):** conferidas em 08/12/2026 no RePEc/EconPapers, no Project Euclid e no PubMed; o DOI do Diebold e Mariano não foi encontrado e ficou de fora.
 - **Gelman e Loken ("jardim dos caminhos que se bifurcam"):** não foi incluído por não ter sido possível conferir a versão publicada.
 
 ## Licença e citação
