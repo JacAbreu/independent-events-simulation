@@ -65,8 +65,16 @@ recortes, cada um com o seu p contra S0: **total** (501–3091), **desde 2013** 
 
 `make palpite` (ou `python -m megalearn.palpite`) pede ao modelo as dezenas de maior
 probabilidade para o próximo concurso e grava em `registro/palpites.jsonl`, junto com
-uma aposta aleatória de controle e as 60 probabilidades. O modelo fica treinado só em
-1–3091 (`TRAIN_LAST`) enquanto H1 estiver aberta. `make conferir` pontua os palpites
+uma aposta aleatória de controle e as 60 probabilidades. Desde 02/12/2026 cada modelo
+registra duas versões (campo `versao_treino`): **congelado**, treinado só em 1–3091
+(`TRAIN_LAST`), que é o teste fora da amostra limpo de H1/HL1; e **atualizado**, treinado
+com todos os concursos já sorteados. A versão atualizada lê 3092+ só como dados de treino:
+o modelo e os hiperparâmetros continuam os escolhidos em 1–3091, nunca escolhidos olhando
+3092+. Desde 02/12/2026 o `palpite` também registra **estratégias de comparação**
+(`megalearn.estrategias`, `tipo: "estrategia"`): quadras mais repetidas, quentes (todo o
+histórico e últimos 100), atrasadas, repetir o último concurso e uma segunda aleatória.
+São regras fixas, não modelos; servem de placar no `conferir`. Aposta do usuário registrada depois do sorteio só conta com `comprado_em` (horário do
+comprovante da Caixa) antes do horário do sorteio. `make conferir` pontua os palpites
 já sorteados (acertos, posição média das sorteadas no ranking, ΔLL) e o acumulado.
 O registro só cresce, nunca é editado; palpite gravado depois das 11h do dia do sorteio
 não conta. Commit antes do sorteio serve de prova de data.

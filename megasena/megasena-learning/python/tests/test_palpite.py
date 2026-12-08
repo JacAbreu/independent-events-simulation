@@ -35,6 +35,15 @@ def test_in_time():
     assert not conferir.in_time(datetime(2026, 12, 1, 21, 30, tzinfo=palpite.TZ).isoformat(), d)
 
 
+def test_bought_in_time():
+    at = lambda *a: datetime(*a, tzinfo=palpite.TZ).isoformat()  # noqa: E731
+    tue, sun = date(2026, 12, 1), date(2026, 12, 6)
+    assert conferir.bought_in_time(at(2026, 12, 1, 17, 40), tue)      # terça: sorteio às 21h
+    assert not conferir.bought_in_time(at(2026, 12, 1, 21, 5), tue)
+    assert conferir.bought_in_time(at(2026, 12, 6, 10, 30), sun)      # domingo: sorteio às 11h
+    assert not conferir.bought_in_time(at(2026, 12, 6, 12, 0), sun)
+
+
 def test_refuses_past_contest(capsys):
     assert palpite.main(["--concurso", "3000"]) == 1
     assert "já foi sorteado" in capsys.readouterr().err
@@ -45,3 +54,39 @@ def test_parse_bets():
         [10, 35, 37, 38, 45, 53], [4, 18, 21, 35, 37, 60]]
     with pytest.raises(SystemExit):
         palpite.parse_bets("1 2 3 4 5 5")
+
+
+def test_two_versions(tmp_path, monkeypatch):
+    """Registra congelado (1–3091) e atualizado (1–último); repetir não duplica."""
+    from megalearn import registro
+    path = tmp_path / "palpites.jsonl"
+    monkeypatch.setattr(registro, "PATH", path)
+    monkeypatch.setattr(palpite, "default_models", lambda: {"todo": "bayes_expansivel"})
+    assert palpite.main([]) == 0
+    recs = [r for r in registro.load(path) if r.get("tipo") is None]
+    assert [palpite.version_of(r) for r in recs] == ["congelado", "atualizado"]
+    assert recs[0]["treino_ate"] == palpite.TRAIN_LAST < recs[1]["treino_ate"]
+    assert recs[0]["probabilidades"] != recs[1]["probabilidades"]
+    n = len(registro.load(path))
+    assert sum(r.get("tipo") == "estrategia" for r in registro.load(path)) == 6
+    assert palpite.main([]) == 0
+    assert len(registro.load(path)) == n
+    # registros antigos, sem o campo, são lidos como congelados
+    assert palpite.version_of({"treino_ate": palpite.TRAIN_LAST}) == "congelado"
+
+
+def test_strategies_known_cases():
+    from megalearn import estrategias
+    draws = np.array([[1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 7, 8], [1, 2, 3, 9, 10, 11], [20, 21, 22, 23, 24, 25]])
+    b = estrategias.bets(draws, 9999, 6)
+    assert b["quadras"][:4] == [1, 2, 3, 4]                 # a quadra que saiu duas vezes
+    assert b["quentes"] == [1, 2, 3, 4, 5, 6]               # 1–3 três vezes, 4 duas, depois as menores
+    assert b["repete_ultimo"] == [20, 21, 22, 23, 24, 25]
+    assert set(b["atrasadas"]) <= set(range(12, 20)) | set(range(26, 61))  # nunca saíram
+    assert b["aleatoria_2"] == estrategias.bets(draws, 9999, 6)["aleatoria_2"]
+    assert "repete_ultimo" not in estrategias.bets(draws, 9999, 8)
+
+
+def test_traits():
+    assert conferir.traits([1, 2, 3, 4, 5, 6]) == (3, 6, 21, 5)
+    assert conferir.traits([49, 9, 11, 20, 32, 40]) == (3, 3, 161, 0)  # concurso 3093

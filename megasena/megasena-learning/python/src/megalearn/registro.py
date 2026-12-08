@@ -15,13 +15,15 @@ from .data import ROOT
 PATH = ROOT / "registro" / "palpites.jsonl"
 
 
-def load(path: Path = PATH) -> list[dict]:
+def load(path: Path | None = None) -> list[dict]:
+    path = path or PATH  # resolvido na chamada, para os testes poderem trocar PATH
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def append(rec: dict, path: Path = PATH) -> None:
+def append(rec: dict, path: Path | None = None) -> None:
+    path = path or PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")

@@ -18,7 +18,7 @@ import numpy as np
 from megasena import io, theory
 
 from . import registro
-from .palpite import TZ
+from .palpite import TZ, version_of
 
 P0 = 0.1
 DRAW_EARLIEST = time(11, 0)  # sorteios de domingo começam às 11h; os demais às 21h (regras_caixa.md)
@@ -34,10 +34,21 @@ def prize(k: int, h: int) -> str:
     return ", ".join(f"{n} {NAMES[f]}" for f, n in sorted(c.items(), reverse=True)) or "—"
 
 
+DRAW_WEEKDAY = time(21, 0)  # terças, quintas (e demais dias da semana): a partir das 21h
+
+
 def in_time(created: str, draw_date) -> bool:
     """Conservador: vale só se registrado antes das 11h do dia do sorteio."""
     deadline = datetime.combine(draw_date, DRAW_EARLIEST, TZ)
     return datetime.fromisoformat(created) < deadline
+
+
+def bought_in_time(bought: str, draw_date) -> bool:
+    """Aposta sua com comprovante da Caixa (`comprado_em`): vale se comprada antes do horário
+    do sorteio daquele dia (domingo 11h, demais dias 21h). O comprovante é prova de horário
+    independente do registro, por isso dispensa a margem conservadora de `in_time`."""
+    t = DRAW_EARLIEST if draw_date.weekday() == 6 else DRAW_WEEKDAY
+    return datetime.fromisoformat(bought) < datetime.combine(draw_date, t, TZ)
 
 
 def score(rec: dict, drawn: list[int]) -> dict:
@@ -57,6 +68,76 @@ def score(rec: dict, drawn: list[int]) -> dict:
             "delta_ll": ll(p) - ll(np.full(60, P0))}
 
 
+def traits(b: list[int]) -> tuple[int, int, int, int]:
+    """Ímpares, baixas (1–30), soma e pares de consecutivos de uma aposta."""
+    b = sorted(b)
+    return (sum(x % 2 for x in b), sum(x <= 30 for x in b), sum(b),
+            sum(1 for x, y in zip(b, b[1:]) if y == x + 1))
+
+
+def validate(c: int, row, drawn: list[int], bets: list[tuple[str, list[int]]], models: list) -> None:
+    """Validação de um concurso sorteado: todos os palpites contra o resultado."""
+    fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
+    print(f"=== VALIDAÇÃO DO CONCURSO {c} ({row['data']:%d/%m/%Y}) ===\n")
+    head = f"  {{:<{{w}}}}  {'dezenas ([xx] = saiu no sorteio)':<34}  acertou   prêmio   ímp  baixas  soma  consec"
+    exp = "0,6 por aposta de 6"
+
+    def line(label, b, w, hit=None):
+        i, lo, sm, cs = traits(b)
+        marked = "".join(f"[{x:02d}]" if hit is not None and x in hit else f" {x:02d} " for x in sorted(b))
+        mid = (f"{f'{len(hit)} de {len(b)}':<8}  {prize(len(b), len(hit)):<8}" if hit is not None else f"{'':<18}")
+        return f"  {label:<{w}}  {marked:<34}  {mid} {i:>4} {lo:>7} {sm:>5} {cs:>7}"
+
+    seen, sug, mine = set(), [], []
+    for label, b in bets:
+        if (label, tuple(b)) in seen:  # a aleatória é a mesma para congelado e atualizado
+            continue
+        seen.add((label, tuple(b)))
+        (mine if label == "sua aposta" else sug).append((label, b, sorted(set(b) & set(drawn))))
+    w = max([len(t[0]) for t in sug + mine] + [len("esperado (sorteio justo)")])
+    print("  1) SORTEIO REAL")
+    print(f"  {'':<{w}}  {'dezenas':<34}  {'':<18} ímp  baixas  soma  consec")
+    print(line("sorteadas", drawn, w))
+    print(f"  {'esperado (sorteio justo)':<{w}}  {'':<34}  {'':<18} {'3':>4} {'3':>7} {'183':>5} {'0,5':>7}\n")
+    print("  2) PALPITES SUGERIDOS (modelo, controles aleatórios e estratégias: sugestões registradas, não apostas)")
+    if sug:
+        print(head.format("palpite", w=w))
+        for label, b, hit in sorted(sug, key=lambda t: -len(t[2])):  # quem acertou mais primeiro
+            print(line(label, b, w, hit))
+    else:
+        print("  nenhum palpite registrado para este concurso")
+    print(f"  (ao acaso: {exp})\n")
+    print("  3) SUAS APOSTAS (apostas feitas de verdade)")
+    if mine:
+        print(head.format("", w=w))
+        for label, b, hit in mine:
+            print(line(f"aposta {len(b)} dezenas", b, w, hit))
+    else:
+        print("  nenhuma aposta sua registrada para este concurso")
+    print("\n  (ímp = ímpares; baixas = 1–30; consec = pares de dezenas seguidas. As características não mudam a")
+    print("   chance de acertar; servem para ver se o palpite e o sorteio são \"típicos\".)\n")
+    shown = set()
+    for name, r, sc in models:
+        key = tuple(r["probabilidades"])
+        if key in shown:
+            print(f"  {name}: mesmas probabilidades da versão acima.\n")
+            continue
+        shown.add(key)
+        p = np.array(r["probabilidades"])
+        rank = np.empty(60)
+        rank[np.lexsort((np.arange(60), -p))] = np.arange(1, 61)
+        print(f"  Como o modelo {name} via as sorteadas (posição no ranking de 60 e probabilidade):")
+        print("    " + "   ".join(f"{x:02d}: {int(rank[x - 1])}º {100 * p[x - 1]:.1f}%".replace(".", ",")
+                                  for x in drawn))
+        mr = f"{sc['mean_rank']:.1f}".replace(".", ",")
+        dl = f"{sc['delta_ll']:+.2e}".replace(".", ",")
+        print(f"    posição média {mr} (acaso: 30,5; menor = mais perto); ΔLL {dl} (positivo = melhor que o nulo)")
+        if sc["hits_model"]:
+            pm = f"{sc['p_model']:.1%}".replace(".", ",")
+            print(f"    chance de acertar {sc['hits_model']} ou mais ao acaso: {pm}")
+        print()
+
+
 def main(argv=None) -> int:
     recs = registro.load()
     if not recs:
@@ -66,32 +147,38 @@ def main(argv=None) -> int:
     fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
     done: dict[str, list[dict]] = {}
     pending, late, user = [], [], []
+    strat_acc: dict[str, list[tuple[int, int]]] = {}  # estratégia -> [(dezenas, acertos)]
+    # concurso -> {"row", "drawn", "bets": [(rótulo, aposta)], "models": [(rótulo, registro, score)]}
+    by_draw: dict[int, dict] = {}
     for r in recs:
         if r["concurso"] not in df.index:
             pending.append(r)
             continue
         row = df.loc[r["concurso"]]
         drawn = [int(row[f"d{i}"]) for i in range(1, 7)]
-        if not in_time(r["criado_em"], row["data"].date()):
+        ok = (bought_in_time(r["comprado_em"], row["data"].date()) if r.get("tipo") == "usuario" and "comprado_em" in r
+              else in_time(r["criado_em"], row["data"].date()))
+        if not ok:
             late.append(r)
             continue
-        if r.get("tipo") == "usuario":
-            print(f"Concurso {r['concurso']} ({row['data']:%d/%m/%Y}) — sorteadas: {fmt(drawn)} — suas apostas")
+        g = by_draw.setdefault(r["concurso"], {"row": row, "drawn": drawn, "bets": [], "models": []})
+        if r.get("tipo") == "estrategia":
+            g["bets"].append((f"estratégia {r['estrategia']}", r["aposta"]))
+            strat_acc.setdefault(r["estrategia"], []).append((len(r["aposta"]), len(set(r["aposta"]) & set(drawn))))
+        elif r.get("tipo") == "usuario":
             for b in r["apostas"]:
-                h = len(set(b) & set(drawn))
-                user.append((len(b), h))
-                print(f"  {fmt(b)}: {h} acerto(s), prêmio: {prize(len(b), h)}")
-            print()
-            continue
-        s = score(r, drawn)
-        name = r["modelo"]["name"]
-        done.setdefault(name, []).append(s)
-        print(f"Concurso {r['concurso']} ({row['data']:%d/%m/%Y}) — sorteadas: {fmt(drawn)} — modelo {name}")
-        print(f"  Modelo    {fmt(r['aposta_modelo'])}: {s['hits_model']} acerto(s), prêmio: {s['prize_model']}; "
-              f"ao acaso, chance de ≥{s['hits_model']} = {s['p_model']:.2%}")
-        print(f"  Aleatória {fmt(r['aposta_aleatoria'])}: {s['hits_random']} acerto(s), prêmio: {s['prize_random']}")
-        print(f"  Posição média das sorteadas no ranking do modelo: {s['mean_rank']:.1f} (acaso: 30,5; menor = mais perto)")
-        print(f"  ΔLL das 60 probabilidades: {s['delta_ll']:+.2e} (positivo = melhor que o nulo)\n")
+                g["bets"].append(("sua aposta", b))
+                user.append((len(b), len(set(b) & set(drawn)), r["concurso"]))
+        else:
+            sc = score(r, drawn)
+            name = f"{r['modelo']['name']}, {version_of(r)} (treino 1–{r['treino_ate']})"
+            done.setdefault(name, []).append(sc)
+            g["models"].append((name, r, sc))
+            g["bets"].append((f"modelo {r['modelo']['name']} {version_of(r)}", r["aposta_modelo"]))
+            g["bets"].append(("aleatória (controle)", r["aposta_aleatoria"]))
+
+    for c, g in sorted(by_draw.items()):
+        validate(c, g["row"], g["drawn"], g["bets"], g["models"])
 
     for name, ss in done.items():
         hm = sum(s["hits_model"] for s in ss)
@@ -104,16 +191,38 @@ def main(argv=None) -> int:
         print(f"  ΔLL somado: {sum(s['delta_ll'] for s in ss):+.2e}\n")
     if done:
         print("Com poucos palpites isso é ruído; |z| > 2 só começa a significar algo com dezenas de concursos.")
+    if strat_acc:
+        print("ACUMULADO das estratégias de comparação (acaso: 0,6 acerto por aposta de 6)")
+        for nome, xs in strat_acc.items():
+            h = sum(x for _, x in xs)
+            e = sum(k * 0.1 for k, _ in xs)
+            var = sum(k * 0.1 * 0.9 * (60 - k) / 59 for k, _ in xs)
+            print(f"  {nome:<14}{len(xs)} concurso(s), {h} acertos, esperado {e:.1f}, z = {(h - e) / np.sqrt(var):+.2f}")
+        print()
     if user:
-        h = sum(x for _, x in user)
-        e = sum(k * 0.1 for k, _ in user)
-        print(f"SUAS APOSTAS ({len(user)} conferida(s)): {h} acertos, esperado ao acaso {e:.1f}")
+        h = sum(x for _, x, _ in user)
+        e = sum(k * 0.1 for k, _, _ in user)
+        cs = sorted({c for _, _, c in user})
+        print(f"ACUMULADO das SUAS APOSTAS: {len(user)} aposta(s) no(s) concurso(s) {', '.join(map(str, cs))}; "
+              f"{h} acertos, esperado ao acaso {e:.1f}".replace(".", ","))
     for r in late:
         print(f"Concurso {r['concurso']}: palpite registrado em {r['criado_em']}, depois do sorteio — não conta.")
+    waiting: dict[int, list[tuple[str, list[int]]]] = {}
     for r in pending:
-        quem = (f"suas {len(r['apostas'])} apostas" if r.get("tipo") == "usuario"
-                else f"modelo: {fmt(r['aposta_modelo'])}")
-        print(f"Concurso {r['concurso']}: aguardando o sorteio ({quem}).")
+        w = waiting.setdefault(r["concurso"], [])
+        if r.get("tipo") == "usuario":
+            w += [("sua aposta", b) for b in r["apostas"]]
+        elif r.get("tipo") == "estrategia":
+            w.append((f"estratégia {r['estrategia']}", r["aposta"]))
+        else:
+            w.append((f"modelo {r['modelo']['name']} {version_of(r)}", r["aposta_modelo"]))
+            if ("aleatória (controle)", r["aposta_aleatoria"]) not in w:
+                w.append(("aleatória (controle)", r["aposta_aleatoria"]))
+    for c, w in sorted(waiting.items()):
+        n = max(len(lb) for lb, _ in w)
+        print(f"\nConcurso {c}: aguardando o sorteio ({len(w)} palpites registrados)")
+        for lb, b in w:
+            print(f"  {lb:<{n}}  {fmt(b)}")
     return 0
 
 

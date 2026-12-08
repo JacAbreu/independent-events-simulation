@@ -6,9 +6,12 @@ Uso:
     python -m megalearn.palpite --modelo logistica
     python -m megalearn.palpite --minhas "10 35 37 38 45 53/04 18 21 35 37 60"   # registra as suas
 
-O modelo é treinado só com os concursos 1–3091 (congelado): os concursos 3092 em
-diante estão reservados ao teste de H1, e assim cada palpite também é um teste
-fora da amostra. Junto com o palpite do modelo é registrada uma aposta aleatória
+Cada modelo registra duas versões (desde 02/12/2026):
+  congelado   treinado só com 1–3091; os concursos 3092 em diante ficam reservados ao
+              teste de H1/HL1, e cada palpite é um teste fora da amostra limpo;
+  atualizado  treinado com todos os concursos já sorteados. Também é prospectivo (prevê
+              antes do sorteio), mas o modelo e os hiperparâmetros continuam os escolhidos
+              no treino em 1–3091: os concursos novos só entram como dados, nunca na escolha. Junto com o palpite do modelo é registrada uma aposta aleatória
 (seed fixa), o grupo de controle para a comparação em `megalearn.conferir`.
 """
 
@@ -24,7 +27,7 @@ import numpy as np
 
 from megasena import io
 
-from . import data, golearn, hgb, models, registro
+from . import data, estrategias, golearn, hgb, models, registro
 
 TZ = ZoneInfo("America/Sao_Paulo")
 TRAIN_LAST = data.LAST_SEEN
@@ -42,6 +45,12 @@ def default_models() -> dict[str, str]:
 
 
 LABEL = {"todo": "aprendizado do todo", "ponto": "aprendizado de um ponto em diante"}
+VERSIONS = ("congelado", "atualizado")
+
+
+def version_of(rec: dict) -> str:
+    """Registros antigos não têm o campo: treino até TRAIN_LAST é o congelado."""
+    return rec.get("versao_treino") or ("congelado" if rec.get("treino_ate") == TRAIN_LAST else "atualizado")
 
 
 def probabilities(spec: dict, last: int = TRAIN_LAST) -> np.ndarray:
@@ -66,12 +75,14 @@ def random_bet(concurso: int, k: int) -> list[int]:
     return sorted(int(x) + 1 for x in rng.choice(60, k, replace=False))
 
 
-def make_record(concurso: int, k: int, spec: dict, p: np.ndarray, now: datetime) -> dict:
+def make_record(concurso: int, k: int, spec: dict, p: np.ndarray, now: datetime,
+                last: int = TRAIN_LAST) -> dict:
     return {
         "concurso": concurso,
         "criado_em": now.isoformat(timespec="seconds"),
         "modelo": spec,
-        "treino_ate": TRAIN_LAST,
+        "treino_ate": last,
+        "versao_treino": "congelado" if last == TRAIN_LAST else "atualizado",
         "versao": registro.code_version(),
         "dezenas": k,
         "aposta_modelo": pick(p, k),
@@ -146,33 +157,55 @@ def main(argv=None) -> int:
 
     fmt = lambda b: " ".join(f"{x:02d}" for x in b)  # noqa: E731
     pct = lambda x: f"{x:.1%}".replace(".", ",")  # noqa: E731
-    print(f"Palpite para o concurso {alvo} (modelos treinados nos concursos 1–{TRAIN_LAST})")
+    print(f"Palpite para o concurso {alvo}: versão congelada (treino 1–{TRAIN_LAST}) "
+          f"e atualizada (treino 1–{last})")
     done: set[str] = set()
+    new = 0  # registros gravados nesta execução
     for fam, name in chosen.items():
         if name in done:  # o mesmo modelo venceu os dois aprendizados
             print(f"\n  [{LABEL.get(fam, fam)}] mesmo modelo acima ({name})")
             continue
         done.add(name)
         spec = models.spec(name)
-        prev = [r for r in registro.load() if r.get("tipo") != "usuario" and r["concurso"] == alvo
-                and r["modelo"]["name"] == name and r["dezenas"] == a.dezenas]
-        if prev:
-            print(f"\n  [{LABEL.get(fam, fam)}] {name}: já registrado em {prev[0]['criado_em']}: "
-                  f"{fmt(prev[0]['aposta_modelo'])}")
-            continue
-        p = probabilities(spec)
-        rec = make_record(alvo, a.dezenas, spec, p, datetime.now(TZ))
-        rec["aprendizado"] = fam
-        registro.append(rec)
         print(f"\n  [{LABEL.get(fam, fam)}] modelo {name}")
-        print(f"    Modelo:     {fmt(rec['aposta_modelo'])}")
-        print("                " + "  ".join(pct(p[x - 1]) for x in rec["aposta_modelo"]))
-        print(f"    Aleatória:  {fmt(rec['aposta_aleatoria'])}   (grupo de controle)")
-        print(f"    O modelo dá às 60 dezenas de {pct(p.min())} a {pct(p.max())} (sorteio justo: 10,0%).")
+        for upto in dict.fromkeys((TRAIN_LAST, last)):  # sem concurso novo, as duas coincidem
+            ver = "congelado" if upto == TRAIN_LAST else "atualizado"
+            prev = [r for r in registro.load() if r.get("tipo") is None and r["concurso"] == alvo
+                    and r["modelo"]["name"] == name and r["dezenas"] == a.dezenas and version_of(r) == ver]
+            if prev:
+                print(f"    {ver:<11} {fmt(prev[0]['aposta_modelo'])}   (já registrado em {prev[0]['criado_em'][:16]})")
+                continue
+            p = probabilities(spec, upto)
+            rec = make_record(alvo, a.dezenas, spec, p, datetime.now(TZ), upto)
+            rec["aprendizado"] = fam
+            registro.append(rec)
+            new += 1
+            print(f"    {ver:<11} {fmt(rec['aposta_modelo'])}   (treino 1–{upto}; "
+                  f"probabilidades {pct(p.min())} a {pct(p.max())})")
+            print("                " + "  ".join(pct(p[x - 1]) for x in rec["aposta_modelo"]))
+    print(f"\n  Aleatória:  {fmt(random_bet(alvo, a.dezenas))}   (grupo de controle, a mesma para as duas versões)")
+
+    print(f"\n  Estratégias de comparação (regras fixas, concursos 1–{last}; ver megalearn.estrategias)")
+    done_s = {r["estrategia"]: r for r in registro.load() if r.get("tipo") == "estrategia"
+              and r["concurso"] == alvo and len(r["aposta"]) == a.dezenas}
+    for nome, aposta in estrategias.bets(data.real_draws(last), alvo, a.dezenas).items():
+        if nome in done_s:
+            r = done_s[nome]
+            print(f"    {nome:<14}{fmt(r['aposta'])}   (já registrada em {r['criado_em'][:16]})")
+            continue
+        new += 1
+        registro.append({"tipo": "estrategia", "concurso": alvo, "criado_em": datetime.now(TZ).isoformat(timespec="seconds"),
+                         "estrategia": nome, "regra": estrategias.RULES[nome], "treino_ate": last,
+                         "versao": registro.code_version(), "aposta": aposta})
+        print(f"    {nome:<14}{fmt(aposta)}")
     print("\nSe o sorteio for justo, a chance de acertar é a mesma de qualquer aposta; o registro serve")
     print("para medir, com o tempo, se algum dos aprendizados chega mais perto do que o acaso.")
-    print(f"Registrado em {registro.PATH.relative_to(data.ROOT)}. Faça commit antes do sorteio;")
-    print("depois: make -C ../megasena-explorer atualizar e make conferir")
+    where = registro.PATH.relative_to(data.ROOT) if registro.PATH.is_relative_to(data.ROOT) else registro.PATH
+    if new:
+        print(f"{new} registro(s) novo(s) em {where}. Faça commit antes do sorteio;")
+    else:
+        print(f"Nada novo: o concurso {alvo} já estava todo registrado em {where}.")
+    print("Depois do sorteio: make -C ../megasena-explorer atualizar e make conferir")
     return 0
 
 
