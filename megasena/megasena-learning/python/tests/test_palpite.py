@@ -90,3 +90,19 @@ def test_strategies_known_cases():
 def test_traits():
     assert conferir.traits([1, 2, 3, 4, 5, 6]) == (3, 6, 21, 5)
     assert conferir.traits([49, 9, 11, 20, 32, 40]) == (3, 3, 161, 0)  # concurso 3093
+
+
+def test_user_bets_with_receipt(tmp_path, monkeypatch):
+    """Registro depois do sorteio só com o horário do comprovante; repetir não duplica."""
+    from megalearn import registro
+    path = tmp_path / "palpites.jsonl"
+    monkeypatch.setattr(registro, "PATH", path)
+    assert palpite.main(["--minhas", "1 2 3 4 5 6", "--concurso", "3093"]) == 1   # sem comprovante: recusa
+    args = ["--minhas", "1 2 3 4 5 6/7 8 9 10 11 12", "--concurso", "3093", "--comprado", "01/12/2026 17:40"]
+    assert palpite.main(args) == 0
+    recs = registro.load(path)
+    assert len(recs) == 1 and recs[0]["comprado_em"] == "2026-12-01T17:40:00-03:00"
+    assert palpite.main(args) == 0
+    assert len(registro.load(path)) == 1
+    with pytest.raises(SystemExit):
+        palpite.main(["--minhas", "1 2 3 4 5 6", "--comprado", "31/12/2099 10:00"])

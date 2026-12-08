@@ -4,7 +4,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: setup go test controles palpite conferir treinar avaliar poder
+.PHONY: setup go test controles palpite apostas conferir treinar avaliar poder
 
 setup:  ## instala o explorer e este pacote no venv (editáveis) e compila o Go
 	$(MAKE) -C ../megasena-explorer setup VENV=$(VENV)
@@ -24,6 +24,11 @@ controles: go  ## trilha R × S0 (justo) × S1 (viés plantado) com o modelo de 
 DEZENAS ?= 6
 palpite: go  ## pede ao modelo um palpite para o próximo concurso e registra: make palpite [DEZENAS=8]
 	$(PY) -m megalearn.palpite --dezenas $(DEZENAS)
+
+apostas: go  ## registra as SUAS apostas: make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12" [CONCURSO=3097] [COMPRADO="10/12/2026 17:40"]
+	@test -n "$(APOSTAS)" || { echo 'Informe as apostas: make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12"'; \
+	  echo '  separadas por "/"; CONCURSO= (padrão: o próximo); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
+	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" $(if $(CONCURSO),--concurso $(CONCURSO)) $(if $(COMPRADO),--comprado "$(COMPRADO)")
 
 conferir:  ## confere os palpites registrados (rode antes `make -C ../megasena-explorer atualizar`)
 	$(PY) -m megalearn.conferir

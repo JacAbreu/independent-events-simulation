@@ -5,6 +5,8 @@ Uso:
     python -m megalearn.palpite --dezenas 8
     python -m megalearn.palpite --modelo logistica
     python -m megalearn.palpite --minhas "10 35 37 38 45 53/04 18 21 35 37 60"   # registra as suas
+    python -m megalearn.palpite --minhas "..." --concurso 3096 --comprado "08/12/2026 17:40"
+        # registro depois do sorteio, com o horário do comprovante da Caixa
 
 Cada modelo registra duas versões (desde 02/12/2026):
   congelado   treinado só com 1–3091; os concursos 3092 em diante ficam reservados ao
@@ -137,13 +139,25 @@ def main(argv=None) -> int:
     ap.add_argument("--modelo", help="padrão: o escolhido pelo último `make treinar`")
     ap.add_argument("--concurso", type=int, help="concurso alvo (padrão: o próximo depois do último nos dados)")
     ap.add_argument("--minhas", help='registra as suas apostas, separadas por "/", para conferir depois')
+    ap.add_argument("--comprado", help='horário do comprovante da Caixa, "dd/mm/aaaa hh:mm" (com --minhas); '
+                                       "permite registrar depois do sorteio")
     a = ap.parse_args(argv)
     if not 6 <= a.dezenas <= 15:
         ap.error("--dezenas precisa estar entre 6 e 15")
 
     last = int(io.load_clean()["Concurso"].max())
     alvo = a.concurso or last + 1
-    if alvo <= last:
+    bought = None
+    if a.comprado:
+        if not a.minhas:
+            ap.error("--comprado só vale com --minhas")
+        try:
+            bought = datetime.strptime(a.comprado, "%d/%m/%Y %H:%M").replace(tzinfo=TZ)
+        except ValueError:
+            ap.error(f'--comprado inválido: {a.comprado!r} (use "dd/mm/aaaa hh:mm")')
+        if bought > datetime.now(TZ):
+            ap.error("--comprado está no futuro")
+    if alvo <= last and not bought:
         print(f"O concurso {alvo} já foi sorteado (os dados vão até o {last}). "
               "Palpite só vale para concurso futuro.", file=sys.stderr)
         return 1
@@ -151,6 +165,13 @@ def main(argv=None) -> int:
     if a.minhas:
         spec = models.spec(next(iter(chosen.values())))
         rec = user_record(alvo, parse_bets(a.minhas), spec, p := probabilities(spec), datetime.now(TZ))
+        if bought:
+            rec["comprado_em"] = bought.isoformat(timespec="seconds")
+        dup = [r for r in registro.load() if r.get("tipo") == "usuario" and r["concurso"] == alvo
+               and r["apostas"] == rec["apostas"]]
+        if dup:
+            print(f"Essas apostas já estão registradas para o concurso {alvo} (em {dup[0]['criado_em'][:16]}).")
+            return 0
         registro.append(rec)
         show_user(rec, p)
         return 0

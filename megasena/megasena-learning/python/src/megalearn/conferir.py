@@ -107,13 +107,13 @@ def validate(c: int, row, drawn: list[int], bets: list[tuple[str, list[int]]], m
     else:
         print("  nenhum palpite registrado para este concurso")
     print(f"  (ao acaso: {exp})\n")
-    print("  3) SUAS APOSTAS (apostas feitas de verdade)")
+    print("  3) SEUS NÚMEROS (escolhidos por você, apostados ou não)")
     if mine:
         print(head.format("", w=w))
         for label, b, hit in mine:
             print(line(f"aposta {len(b)} dezenas", b, w, hit))
     else:
-        print("  nenhuma aposta sua registrada para este concurso")
+        print("  nenhum número seu registrado para este concurso")
     print("\n  (ímp = ímpares; baixas = 1–30; consec = pares de dezenas seguidas. As características não mudam a")
     print("   chance de acertar; servem para ver se o palpite e o sorteio são \"típicos\".)\n")
     shown = set()
@@ -203,7 +203,7 @@ def main(argv=None) -> int:
         h = sum(x for _, x, _ in user)
         e = sum(k * 0.1 for k, _, _ in user)
         cs = sorted({c for _, _, c in user})
-        print(f"ACUMULADO das SUAS APOSTAS: {len(user)} aposta(s) no(s) concurso(s) {', '.join(map(str, cs))}; "
+        print(f"ACUMULADO dos SEUS NÚMEROS: {len(user)} aposta(s) no(s) concurso(s) {', '.join(map(str, cs))}; "
               f"{h} acertos, esperado ao acaso {e:.1f}".replace(".", ","))
     for r in late:
         print(f"Concurso {r['concurso']}: palpite registrado em {r['criado_em']}, depois do sorteio — não conta.")
