@@ -76,6 +76,12 @@ def traits(b: list[int]) -> tuple[int, int, int, int]:
             sum(1 for x, y in zip(b, b[1:]) if y == x + 1))
 
 
+def when(r: dict) -> str:
+    """Data e hora de uma aposta sua: a do comprovante, se houver, senão a do registro."""
+    t = datetime.fromisoformat(r.get("comprado_em") or r["criado_em"])
+    return f"{t:%d/%m %H:%M}" + (" (comprovante)" if "comprado_em" in r else "")
+
+
 def virada_year_default(today: date | None = None) -> int:
     """Edição da Mega da Virada em jogo: a do ano corrente (a de 01/01 ainda é a do ano anterior)."""
     return ((today or datetime.now(TZ).date()) - timedelta(days=1)).year
@@ -102,13 +108,18 @@ def validate(c: int, row, drawn: list[int], bets: list[tuple[str, list[int]]], m
         mid = (f"{f'{len(hit)} de {len(b)}':<8}  {prize(len(b), len(hit)):<8}" if hit is not None else f"{'':<18}")
         return f"  {label:<{w}}  {marked:<34}  {mid} {i:>4} {lo:>7} {sm:>5} {cs:>7}"
 
-    seen, sug, mine = set(), [], []
+    seen, sug, paid, unpaid = set(), [], [], []
     for label, b in bets:
         if (label, tuple(b)) in seen:  # a aleatória é a mesma para congelado e atualizado
             continue
         seen.add((label, tuple(b)))
-        (mine if label == "sua aposta" else sug).append((label, b, sorted(set(b) & set(drawn))))
-    w = max([len(t[0]) for t in sug + mine] + [len("esperado (sorteio justo)")])
+        kind, _, at = label.partition("|")
+        hit = sorted(set(b) & set(drawn))
+        if kind in ("paga", "palpite seu"):
+            (paid if kind == "paga" else unpaid).append((f"registrada {at}", b, hit))
+        else:
+            sug.append((label, b, hit))
+    w = max([len(t[0]) for t in sug + paid + unpaid] + [len("esperado (sorteio justo)")])
     print("  1) SORTEIO REAL")
     print(f"  {'':<{w}}  {'dezenas':<34}  {'':<18} ímp  baixas  soma  consec")
     print(line("sorteadas", drawn, w))
@@ -121,14 +132,18 @@ def validate(c: int, row, drawn: list[int], bets: list[tuple[str, list[int]]], m
     else:
         print("  nenhum palpite registrado para este concurso")
     print(f"  (ao acaso: {exp})\n")
-    print("  3) SEUS NÚMEROS (escolhidos por você, apostados ou não)")
-    if mine:
-        print(head.format("", w=w))
-        for label, b, hit in mine:
-            print(line(f"aposta {len(b)} dezenas", b, w, hit))
-    else:
-        print("  nenhum número seu registrado para este concurso")
-    print("\n  (ímp = ímpares; baixas = 1–30; consec = pares de dezenas seguidas. As características não mudam a")
+    for title, xs, none in (("3) SUAS APOSTAS PAGAS", paid, "nenhuma aposta paga registrada para este concurso"),
+                            ("4) SEUS PALPITES (escolhidos por você, não apostados)", unpaid,
+                             "nenhum palpite seu registrado para este concurso")):
+        print(f"  {title}")
+        if xs:
+            print(head.format("", w=w))
+            for label, b, hit in xs:
+                print(line(label, b, w, hit))
+        else:
+            print(f"  {none}")
+        print()
+    print("  (ímp = ímpares; baixas = 1–30; consec = pares de dezenas seguidas. As características não mudam a")
     print("   chance de acertar; servem para ver se o palpite e o sorteio são \"típicos\".)\n")
     shown = set()
     for name, r, sc in models:
@@ -157,7 +172,7 @@ def main(argv=None) -> int:
     ap.add_argument("--virada", type=int, nargs="?", const=virada_year_default(), metavar="ANO",
                     help="só a Mega da Virada do ANO (padrão: a edição deste ano)")
     a = ap.parse_args(argv)
-    recs = registro.load()
+    recs = registro.effective(registro.load())
     if not recs:
         print("Nenhum palpite registrado ainda. Peça um com: python -m megalearn.palpite")
         return 0
@@ -196,8 +211,8 @@ def main(argv=None) -> int:
             strat_acc.setdefault(r["estrategia"], []).append((len(r["aposta"]), len(set(r["aposta"]) & set(drawn))))
         elif r.get("tipo") == "usuario":
             for b in r["apostas"]:
-                g["bets"].append(("sua aposta", b))
-                user.append((len(b), len(set(b) & set(drawn)), r["concurso"]))
+                g["bets"].append((f"{'paga' if registro.paid(r) else 'palpite seu'}|{when(r)}", b))
+                user.append((len(b), len(set(b) & set(drawn)), r["concurso"], registro.paid(r)))
         else:
             sc = score(r, drawn)
             name = f"{r['modelo']['name']}, {version_of(r)} (treino 1–{r['treino_ate']})"
@@ -228,12 +243,15 @@ def main(argv=None) -> int:
             var = sum(k * 0.1 * 0.9 * (60 - k) / 59 for k, _ in xs)
             print(f"  {nome:<14}{len(xs)} concurso(s), {h} acertos, esperado {e:.1f}, z = {(h - e) / np.sqrt(var):+.2f}")
         print()
-    if user:
-        h = sum(x for _, x, _ in user)
-        e = sum(k * 0.1 for k, _, _ in user)
-        cs = sorted({c for _, _, c in user})
-        print(f"ACUMULADO dos SEUS NÚMEROS: {len(user)} aposta(s) no(s) concurso(s) {', '.join(map(str, cs))}; "
-              f"{h} acertos, esperado ao acaso {e:.1f}".replace(".", ","))
+    # apostas pagas e palpites não apostados nunca se somam
+    for is_paid, title in ((True, "das SUAS APOSTAS PAGAS"), (False, "dos SEUS PALPITES (não apostados)")):
+        xs = [u for u in user if u[3] == is_paid]
+        if xs:
+            h = sum(x for _, x, _, _ in xs)
+            e = sum(k * 0.1 for k, _, _, _ in xs)
+            cs = sorted({c for _, _, c, _ in xs})
+            print(f"ACUMULADO {title}: {len(xs)} aposta(s) no(s) concurso(s) {', '.join(map(str, cs))}; "
+                  f"{h} acertos, esperado ao acaso {e:.1f}".replace(".", ","))
     for r in late:
         print(f"Concurso {r['concurso']}: palpite registrado em {r['criado_em']}, depois do sorteio — não conta.")
     waiting: dict[str, list[tuple[str, list[int]]]] = {}
@@ -241,7 +259,8 @@ def main(argv=None) -> int:
         key = f"Concurso {r['concurso']}" if r["concurso"] is not None else f"Mega da Virada {r['virada']}"
         w = waiting.setdefault(key, [])
         if r.get("tipo") == "usuario":
-            w += [("sua aposta", b) for b in r["apostas"]]
+            kind = "aposta paga" if registro.paid(r) else "palpite seu"
+            w += [(f"{kind}, registrado {when(r)}", b) for b in r["apostas"]]
         elif r.get("tipo") == "estrategia":
             w.append((f"estratégia {r['estrategia']}", r["aposta"]))
         else:

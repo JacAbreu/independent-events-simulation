@@ -46,3 +46,14 @@ Saída: `{"version": "megalearn/1", "config": {...}}`.
 
 Saída: `scores[modelo][h] = {"delta_log_loss", "delta_brier", "cells"}`, por célula
 (concurso × dezena), positivo = modelo melhor que o nulo.
+
+- `per_draw` (opcional, `true`): cada pontuação traz também `per_draw`, o ΔLL por célula
+  de cada concurso pontuado, em ordem (só no total, não nos segmentos); a média é
+  `delta_log_loss`. Usado pelo bootstrap sobre concursos do `make avaliar`.
+
+## `predict`
+
+`{"input", "draws", "model"}` → `{"probabilities": [60]}` com o modelo treinado em todo o histórico;
+`coef` na logística. No `changepoint`, também `p_bias` (P(viés) a posteriori) e `change_at` (ponto de
+mudança médio, índice 0-based do concurso, dado que há viés). Usado por `palpite` e `aprendizado`.
+

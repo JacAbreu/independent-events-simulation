@@ -4,10 +4,11 @@
   "ponto": "bayes_ponto"
  },
  "meta": {
-  "quando": "01/12/2026 17:28",
-  "cpu": 0,
+  "quando": "08/12/2026 14:58",
+  "cpu": 19,
   "draws": 3091,
-  "ram_mb": 177.3,
+  "ram_mb": 178.0,
+  "conferidos": 126,
   "reaproveitados": 21000,
   "avaliados": 0,
   "features": [

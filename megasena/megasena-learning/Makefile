@@ -4,7 +4,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: setup go test controles palpite apostas virada conferir conferir-virada treinar avaliar poder
+.PHONY: aprendizado setup go test controles palpite apostas virada conferir conferir-virada treinar avaliar poder
 
 setup:  ## instala o explorer e este pacote no venv (editáveis) e compila o Go
 	$(MAKE) -C ../megasena-explorer setup VENV=$(VENV)
@@ -25,18 +25,21 @@ DEZENAS ?= 6
 palpite: go  ## pede ao modelo um palpite para o próximo concurso e registra: make palpite [DEZENAS=8]
 	$(PY) -m megalearn.palpite --dezenas $(DEZENAS)
 
-apostas: go  ## registra as SUAS apostas: make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12" [CONCURSO=3097] [COMPRADO="10/12/2026 17:40"]
+apostas: go  ## registra as SUAS apostas: make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12" [PAGA=1] [CONCURSO=3097] [COMPRADO="10/12/2026 17:40"]
 	@test -n "$(APOSTAS)" || { echo 'Informe as apostas: make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12"'; \
-	  echo '  separadas por "/"; CONCURSO= (padrão: o próximo); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
-	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" $(if $(CONCURSO),--concurso $(CONCURSO)) $(if $(COMPRADO),--comprado "$(COMPRADO)")
+	  echo '  separadas por "/"; PAGA=1 se apostou na Caixa; CONCURSO= (padrão: o próximo); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
+	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" $(if $(PAGA),--paga) $(if $(CONCURSO),--concurso $(CONCURSO)) $(if $(COMPRADO),--comprado "$(COMPRADO)")
 
-virada: go  ## registra as SUAS apostas da Mega da Virada: make virada APOSTAS="01 02 03 04 05 06/..." [ANO=2026] [COMPRADO="31/12/2026 15:00"]
+virada: go  ## registra as SUAS apostas da Mega da Virada: make virada APOSTAS="01 02 03 04 05 06/..." [PAGA=1] [ANO=2026] [COMPRADO="31/12/2026 15:00"]
 	@test -n "$(APOSTAS)" || { echo 'Informe as apostas: make virada APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12"'; \
-	  echo '  separadas por "/"; ANO= (padrão: a edição deste ano); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
-	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" --virada $(ANO) $(if $(COMPRADO),--comprado "$(COMPRADO)")
+	  echo '  separadas por "/"; PAGA=1 se apostou na Caixa; ANO= (padrão: a edição deste ano); COMPRADO="dd/mm/aaaa hh:mm" se for registrar depois do sorteio'; exit 2; }
+	$(PY) -m megalearn.palpite --minhas "$(APOSTAS)" $(if $(PAGA),--paga) --virada $(ANO) $(if $(COMPRADO),--comprado "$(COMPRADO)")
 
 conferir-virada:  ## confere só a Mega da Virada: make conferir-virada [ANO=2026] (rode antes `make -C ../megasena-explorer atualizar`)
 	$(PY) -m megalearn.conferir --virada $(ANO)
+
+aprendizado: go  ## o que o modelo aprendeu com cada concurso novo desde o 3091 (P(viés), dezena 10, top-6); sem acertos nem p; segundos
+	$(PY) -m megalearn.aprendizado
 
 conferir:  ## confere os palpites registrados (rode antes `make -C ../megasena-explorer atualizar`)
 	$(PY) -m megalearn.conferir

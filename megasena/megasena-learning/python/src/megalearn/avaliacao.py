@@ -15,6 +15,13 @@ reais, a três perguntas:
    (posição média; acaso = 30,5)?
 3. As 6 dezenas mais prováveis acertam mais que o acaso (0,6 por concurso)?
 
+Além dos p-valores, dá o tamanho do efeito: IC 95% do ΔLL por bootstrap sobre concursos
+(reamostra os concursos pontuados com reposição, B = 2000, seed fixa; percentis 2,5 e 97,5).
+Reamostra concursos, não dezenas: dentro de um concurso as 60 dezenas não são independentes
+(somam 6). O IC vem do ΔLL de cada concurso, que o Go devolve com `per_draw` (uma avaliação
+dos concursos reais, segundos de CPU). Não corrige a escolha entre testes: quem responde
+"é acaso?" continuam sendo S0, Holm e White.
+
 Os z das perguntas 2 e 3 usam a distribuição exata sob o nulo: o modelo só usa
 concursos anteriores, então a posição de cada dezena sorteada é uniforme em 1..60
 (sem reposição dentro do concurso) e os acertos do top-6 são hipergeométricos.
@@ -31,7 +38,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import data, models
+from . import data, golearn, models
 
 TREINO_JSON = data.ROOT / "reports" / "treino.json"
 REPORT_MD = data.ROOT / "reports" / "avaliacao.md"
@@ -44,6 +51,8 @@ RANK_MEAN = (N + 1) / 2
 RANK_VAR_DRAW = (N * N - 1) / 12 / K * (N - K) / (N - 1)
 TOP6_MEAN = K * K / N
 TOP6_VAR_DRAW = K * (K / N) * (1 - K / N) * (N - K) / (N - 1)
+BOOT_B = 2000
+BOOT_SEED = 20261208
 SEG_LABEL = {"total": "total", "desde_2013": "concursos 1546–3091", "virada": "Mega da Virada"}
 
 
@@ -98,7 +107,40 @@ def z_top6(hits: float, draws: int) -> float:
     return (hits - TOP6_MEAN) / math.sqrt(TOP6_VAR_DRAW / draws)
 
 
-def evaluate(treino: dict, null: dict | None = None) -> dict:
+def bootstrap_ci(x: np.ndarray, b: int = BOOT_B, seed: int = BOOT_SEED, chunk: int = 250) -> tuple[float, float]:
+    """IC 95% percentil da média de x, reamostrando os elementos (concursos) com reposição.
+
+    Em blocos de `chunk` reamostras, para não alocar b × len(x) índices de uma vez.
+    """
+    x = np.asarray(x, dtype=float)
+    rng = np.random.default_rng(seed)
+    means = np.concatenate([x[rng.integers(0, len(x), (min(chunk, b - i), len(x)))].mean(axis=1)
+                            for i in range(0, b, chunk)])
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return float(lo), float(hi)
+
+
+def real_per_draw(treino: dict) -> dict[str, np.ndarray]:
+    """ΔLL de cada concurso pontuado nos concursos reais, por modelo (só os modelos do Go)."""
+    names = [n for n in treino["modelos"] if models.spec(n)["type"] in models.GO_TYPES]
+    d = data.real_draws(treino["meta"]["draws"])
+    path = data.write(data.SYNTH_DIR / f"real_1_{len(d)}.u64", data.to_masks(d))
+    out = golearn.evaluate({"input": str(path), "draws": len(d), "histories": 1, "workers": 1,
+                            "models": [models.spec(n) for n in names], "per_draw": True})["scores"]
+    return {n: np.array(out[n][0]["per_draw"]) for n in names}
+
+
+def segment_positions(n_draws: int, n_scored: int) -> dict[str, np.ndarray]:
+    """Posições, no vetor per_draw, dos concursos de cada recorte (o vetor começa no 1º pontuado)."""
+    from .treino import segment_indices
+    first = n_draws - n_scored
+    segs = {"total": np.arange(n_scored)}
+    for g, idx in segment_indices(n_draws).items():
+        segs[g] = np.array([t - first for t in idx if t >= first])
+    return segs
+
+
+def evaluate(treino: dict, null: dict | None = None, per_draw: dict | None = None) -> dict:
     total_draws = treino["meta"]["draws"] - models._WF["train"]
     rows, pvals = [], {}
     for name, r in treino["modelos"].items():
@@ -116,11 +158,24 @@ def evaluate(treino: dict, null: dict | None = None) -> dict:
             rows.append(row)
             pvals[(name, g)] = s["p_vs_s0"]
     adj = holm(pvals)
+    pos = None
+    for row in rows:
+        x = (per_draw or {}).get(row["modelo"])
+        if x is None:
+            continue
+        pos = pos or segment_positions(treino["meta"]["draws"], len(x))
+        xs = x[pos[row["recorte"]]]
+        if len(xs) != row["concursos"] or abs(xs.mean() - row["delta_ll"]) > 1e-9:
+            raise RuntimeError(f"ΔLL por concurso não confere com o treino: {row['modelo']} {row['recorte']} "
+                               f"({len(xs)} concursos, média {xs.mean():.3e}; treino {row['concursos']}, "
+                               f"{row['delta_ll']:.3e}). Rode `make treinar` de novo.")
+        row["ic95"] = bootstrap_ci(xs)
     for row in rows:
         row["p_holm"] = adj[(row["modelo"], row["recorte"])]
         row["resiste"] = row["p_holm"] < ALPHA
     out = {"linhas": rows, "testes": len(pvals), "alpha": ALPHA,
-           "piso_p": 1 / (next(iter(treino["modelos"].values()))["reps"] + 1), "white": None}
+           "piso_p": 1 / (next(iter(treino["modelos"].values()))["reps"] + 1), "white": None,
+           "bootstrap": {"b": BOOT_B, "seed": BOOT_SEED} if per_draw else None}
     if null and null.get("quando") == treino["meta"]["quando"]:
         real = {(r["modelo"], r["recorte"]): r["delta_ll"] for r in rows
                 if r["recorte"] in null["s0"].get(r["modelo"], {})}
@@ -134,6 +189,23 @@ def evaluate(treino: dict, null: dict | None = None) -> dict:
                         "t_max": rc["t_max"], "historicos": rc["historicos"], "testes": len(real),
                         "resistem": sum(r.get("resiste_stepm", False) for r in rows)}
     return out
+
+
+def ic_summary(rows: list[dict]) -> str:
+    """Leitura conjunta do IC (tamanho do efeito) com o p contra S0 (é acaso?)."""
+    ic = [r for r in rows if "ic95" in r and r["recorte"] != "virada"]
+    if not ic:
+        return "- **Tamanho do efeito:** IC do ΔLL não calculado."
+    zero = sum(r["ic95"][0] <= 0 for r in ic)
+    return (f"- **Tamanho do efeito (IC 95% do ΔLL, bootstrap sobre concursos):** {zero} de {len(ic)} intervalos "
+            "(total e desde 2013) contêm o zero, inclusive nas linhas que resistem ao Holm. As duas leituras "
+            "respondem perguntas diferentes: o p contra S0 pergunta se um sorteio justo produziria este ΔLL (num "
+            "histórico justo o modelo quase não se afasta de 10%, e o ΔLL fica muito concentrado); o IC pergunta "
+            "se, com as probabilidades que o modelo deu de fato, o ganho sobre o nulo é seguramente positivo. "
+            "Resumo: há evidência de que as frequências do passado não foram uniformes, mas não de que as "
+            "previsões do modelo batam o 10% com folga." if zero else
+            f"- **Tamanho do efeito (IC 95% do ΔLL, bootstrap sobre concursos):** nenhum dos {len(ic)} intervalos "
+            "(total e desde 2013) contém o zero.")
 
 
 def fmt(x: float, d: int = 3) -> str:
@@ -167,17 +239,19 @@ def report(res: dict, treino: dict) -> str:
          f"- **Na prática:** as 6 dezenas mais prováveis acertaram de {fmt(min(r['acertos_top6'] for r in top))} "
          f"a {fmt(max(r['acertos_top6'] for r in top))} por concurso, contra {fmt(TOP6_MEAN, 1)} do acaso "
          f"(z de {fmt(min(r['z_top6'] for r in top), 2)} a {fmt(max(r['z_top6'] for r in top), 2)}). "
-         "O ganho aparece no meio do ranking, não no topo, onde uma aposta seria decidida.", "",
+         "O ganho aparece no meio do ranking, não no topo, onde uma aposta seria decidida.",
+         ic_summary(rows), "",
          "## Por modelo e recorte", "",
          "ΔLL por célula (positivo = melhor que o nulo de 10%); nats no recorte = ΔLL × células. "
          f"Posição média das sorteadas: acaso = {fmt(RANK_MEAN, 1)}, negativo no z = melhor. "
          f"p contra S0; p Holm sobre os {res['testes']} testes.", "",
-         "| Modelo | Recorte | Concursos | ΔLL | Nats no recorte | p | p Holm | t (vs S0) | p White passo a passo | "
+         "| Modelo | Recorte | Concursos | ΔLL | IC 95% do ΔLL (bootstrap) | Nats no recorte | p | p Holm | t (vs S0) | p White passo a passo | "
          "Resiste? (Holm / White) | Posição média | z posição | Acertos top-6 | z top-6 |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         p = fmt(r["p"]) + ("*" if r["no_piso"] else "")
         L.append(f"| {r['modelo']} | {SEG_LABEL[r['recorte']]} | {r['concursos']} | {sci(r['delta_ll'])} | "
+                 f"{(sci(r['ic95'][0]) + ' a ' + sci(r['ic95'][1]) + (' (contém 0)' if r['ic95'][0] <= 0 else '')) if 'ic95' in r else '–'} | "
                  f"{fmt(r['nats_total'], 2)} | {p} | {fmt(r['p_holm'])} | "
                  f"{fmt(r['t'], 2) if 't' in r else '–'} | {fmt(r['p_stepm']) if 'p_stepm' in r else '–'} | "
                  f"{'sim' if r['resiste'] else 'não'} / "
@@ -188,6 +262,13 @@ def report(res: dict, treino: dict) -> str:
     L += ["", f"\\* p no piso da simulação: com {round(1 / res['piso_p']) - 1} históricos justos, o menor p possível é "
           f"{fmt(res['piso_p'], 4)}. O valor real pode ser menor; o Holm sobre o piso é conservador.", "",
           "Na Mega da Virada (18 concursos) o z da posição usa aproximação normal: leia só como ilustração.", "",
+          (f"IC 95% do ΔLL: bootstrap sobre concursos ({res['bootstrap']['b']} reamostras, seed "
+           f"{res['bootstrap']['seed']}, percentis 2,5 e 97,5). Mede o tamanho do efeito de cada linha isolada; "
+           "não corrige a escolha do melhor entre os testes (para isso, Holm e White). Na Virada, com 18 "
+           "concursos, o IC é só ilustrativo."
+           if res.get("bootstrap") else "IC 95% do ΔLL: não calculado (binário Go indisponível)."), "",
+          "Posição média e AUC são a mesma informação: num concurso, AUC = (345 − 6 × posição média) / 324 "
+          "(posição 30,5 → AUC 0,5; 25,5 → 0,59).", "",
           "## As duas correções conjuntas", "",
           "- **Holm (1979):** ordena os p-valores e exige do k-ésimo menor p < α/(m−k+1). Vale para "
           "qualquer dependência entre os testes, mas não a aproveita: aqui os testes são muito "
@@ -212,7 +293,12 @@ def report(res: dict, treino: dict) -> str:
 
 def write(treino: dict, null: dict | None = None) -> dict:
     """Avalia, grava reports/avaliacao.md e .json e devolve o resultado."""
-    res = evaluate(treino, null if null is not None else load_null())
+    try:
+        pd = real_per_draw(treino)
+    except (FileNotFoundError, RuntimeError) as e:  # sem o binário Go: relatório sem o IC
+        print(f"aviso: IC do ΔLL não calculado ({e})")
+        pd = None
+    res = evaluate(treino, null if null is not None else load_null(), pd)
     REPORT_MD.write_text(report(res, treino))
     REPORT_JSON.write_text(json.dumps({"origem": "reports/treino.json", "treino_quando": treino["meta"]["quando"],
                                        **res}, ensure_ascii=False, indent=1))

@@ -163,3 +163,47 @@ func TestChangepointFindsChange(t *testing.T) {
 		t.Fatalf("previsão da dezena 10 = %.3f, esperado bem acima de 0,1", p[9])
 	}
 }
+
+// O ΔLL por concurso tem um valor por concurso pontuado, média igual ao ΔLL total,
+// e não altera as demais métricas; Run sem per_draw não o inclui.
+func TestPerDraw(t *testing.T) {
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9] = 1.5
+	h := hist(1500, w, 7)
+	for _, sp := range []Spec{
+		{Type: "bayes", Train: 500, Test: 100, Step: 100, Expanding: true},
+		{Type: "changepoint", Train: 500, Test: 100, Step: 100, Grid: 50, Kappa: 200, PiFair: 0.9, PNull: 0.5},
+		{Type: "null", Train: 500, Test: 100, Step: 100},
+	} {
+		a, b := Run(&sp, h), RunPerDraw(&sp, h)
+		if a.PerDraw != nil || len(b.PerDraw) != 1000 {
+			t.Fatalf("%s: per_draw %d/%d itens, esperado 0/1000", sp.Type, len(a.PerDraw), len(b.PerDraw))
+		}
+		sum := 0.0
+		for _, x := range b.PerDraw {
+			sum += x
+		}
+		if math.Abs(sum/1000-b.DeltaLogLoss) > 1e-12 || a.DeltaLogLoss != b.DeltaLogLoss || a.MeanRank != b.MeanRank {
+			t.Fatalf("%s: média %.3e, total %.3e / %.3e", sp.Type, sum/1000, b.DeltaLogLoss, a.DeltaLogLoss)
+		}
+	}
+}
+
+// PredictChangepoint dá as mesmas probabilidades de Predict e o estado do último bloco de Run.
+func TestPredictChangepointState(t *testing.T) {
+	sp := Spec{Type: "changepoint", Train: 500, Test: 100, Step: 100, Grid: 50, Kappa: 200, PiFair: 0.9, PNull: 0.5}
+	w := make([]float64, 60)
+	for i := range w {
+		w[i] = 1
+	}
+	w[9] = 1.6
+	h := hist(1600, w, 5)
+	p, pb, tau := PredictChangepoint(&sp, h)
+	q, _ := Predict(&sp, h)
+	if p != q || pb < 0.9 || tau < 0 || tau > 1600 {
+		t.Fatalf("P(viés) %.3f, ponto %.0f, iguais ao Predict: %v", pb, tau, p == q)
+	}
+}

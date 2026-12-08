@@ -1,0 +1,69 @@
+# PROMPT INICIAL — Mega-Sena Explorer (Etapa 0)
+
+Leia o `CLAUDE.md` inteiro antes de qualquer coisa. Ele tem o contexto do projeto,
+os dados, a referência teórica, os resultados que já temos e o roteiro.
+
+Vamos continuar o projeto **Mega-Sena Explorer** com a arquitetura híbrida:
+Python para análise e Go para o motor de simulação.
+
+## Regras de execução (leia antes de começar)
+
+1. **Pare e reporte em caso de divergência.** Se qualquer número do CLAUDE.md não
+   bater com o que o código produzir, **PARE imediatamente** e me mostre: o valor
+   esperado, o valor obtido, o cálculo intermediário e onde você acha que está a
+   discrepância. **Não edite testes, fixtures ou `theory.py` para "fazer passar"**
+   sem minha autorização explícita.
+2. **Não antecipe etapas.** A Etapa 0 termina no commit inicial + resumo. **Não
+   execute o teste confirmatório da H1** nesta etapa — apenas registre o plano.
+3. **Tolerâncias explícitas.** Em cada teste, documente a tolerância usada:
+   `pytest.approx` (com `abs=`/`rel=`) para floats; igualdade exata para contagens
+   inteiras. Se o CLAUDE.md não fixar casas decimais, use `abs=1e-6` e anote.
+4. **Precisão em `theory.py`.** Use `fractions.Fraction` internamente para as
+   probabilidades exatas; exponha `float` apenas na camada de saída/relatório.
+5. **Ferramenta de build: escolha UMA** (Makefile **ou** justfile) e use-a em todo
+   o projeto. Não crie as duas.
+6. **Definição de pronto:** `make test` (ou `just test`) verde em clone limpo, sem
+   estado implícito; `reports/hipoteses.md` commitado; commit inicial feito.
+
+## Etapa 0 — entregáveis
+
+1. **Estruturar o repositório** conforme o CLAUDE.md:
+   - `python/` com `uv` + `pyproject.toml` + pacote `src/megasena/`
+   - `go/` com `go.mod`
+   - `Makefile` **ou** `justfile` na raiz (um só)
+   - `.gitignore` cobrindo `.venv/`, `__pycache__/`, `*.egg-info/`, binários Go, etc.
+
+2. **Migrar a lógica de `analises_iniciais/`** para `python/src/megasena/`:
+   - Mover `analises_iniciais/` para `archive/analises_iniciais/` com um `README.md`
+     curto apontando para o pacote novo (preserva rastreabilidade).
+   - Criar `theory.py` com as probabilidades exatas (via `Fraction`), incluindo:
+     probabilidade de acerto de 6, 5, 4 números; valor esperado; e demais
+     quantidades que o CLAUDE.md exigir.
+   - Manter a API pública mínima e documentada (docstrings curtas).
+
+3. **Testes pytest** que reproduzam os números das **etapas 1–2 do CLAUDE.md**:
+   - validação do dataset (contagens, integridade, duplicatas);
+   - frequências observadas por dezena;
+   - qui-quadrado (com o valor esperado e os graus de liberdade explícitos);
+   - distribuições observadas × teóricas.
+   - Para cada teste, um comentário no topo indicando: fonte do número no
+     CLAUDE.md, tolerância usada e por quê.
+
+4. **`reports/hipoteses.md`**: registrar a **H1** com o plano de teste da Etapa 3
+   (hipótese nula, estatística, nível de significância, tamanho de amostra,
+   critério de decisão). **Sem rodar o teste confirmatório.**
+
+5. **Commit inicial no git** em `main`, mensagem no padrão Conventional Commits
+   (ex.: `chore: bootstrap Mega-Sena Explorer (Etapa 0)`).
+
+## Ao terminar
+
+Pare e me mostre um resumo contendo:
+- árvore de diretórios criada (até 2 níveis);
+- saída de `make test` (ou `just test`) — resumo e contagem de testes;
+- **qualquer divergência encontrada** em relação ao CLAUDE.md, mesmo que
+  aparentemente pequena (arredondamento, casas decimais, ordem de operações);
+- decisões tomadas onde o CLAUDE.md era ambíguo (ex.: tolerância escolhida,
+  ferramenta de build).
+
+Depois seguimos para a Etapa 3.

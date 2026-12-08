@@ -4,7 +4,8 @@ Uso:
     python -m megalearn.palpite                 # 6 dezenas para o próximo concurso
     python -m megalearn.palpite --dezenas 8
     python -m megalearn.palpite --modelo logistica
-    python -m megalearn.palpite --minhas "10 35 37 38 45 53/04 18 21 35 37 60"   # registra as suas
+    python -m megalearn.palpite --minhas "10 35 37 38 45 53/04 18 21 35 37 60"   # registra números seus
+    python -m megalearn.palpite --minhas "..." --paga      # ... que você apostou na Caixa
     python -m megalearn.palpite --minhas "..." --concurso 3096 --comprado "08/12/2026 17:40"
         # registro depois do sorteio, com o horário do comprovante da Caixa
 
@@ -131,8 +132,19 @@ def show_user(rec: dict, p: np.ndarray) -> None:
     print(f"\n  Sorteio justo: {k * 0.1:.3f} acertos esperados e posição média 30,5 para qualquer aposta.")
     print(f"  Palpite do modelo: {fmt(top)} ({p[np.array(top) - 1].sum():.3f} acertos esperados).")
     after = "make conferir-virada" if rec.get("virada") else "make conferir"
+    print("\n  " + ("Registradas como APOSTAS PAGAS." if rec.get("paga") else
+                    "Registradas como PALPITES SEUS (não apostados). Se apostar, rode de novo com PAGA=1."))
     print(f"\nRegistrado. Depois do sorteio, `{after}` mostra os acertos das suas apostas ao lado")
     print("do palpite do modelo e da aposta aleatória.")
+
+
+def already(old: dict, new: dict, alvo: str) -> int:
+    """Apostas idênticas já registradas: não duplica; com --paga, marca a antiga como paga (correção)."""
+    print(f"Essas apostas já estão registradas para {alvo} (em {old['criado_em'][:16]}).")
+    if new["paga"] and not registro.paid(old):
+        registro.append(registro.correction(old, True, new["criado_em"], "marcada como paga com --paga"))
+        print("Estavam como palpite seu (não apostado); agora constam como PAGAS.")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -144,6 +156,9 @@ def main(argv=None) -> int:
     ap.add_argument("--virada", type=int, nargs="?", const=-1, metavar="ANO",
                     help="com --minhas: apostas para a Mega da Virada do ANO (padrão: a deste ano); "
                          "o número do concurso é resolvido pela data quando ele for sorteado")
+    ap.add_argument("--paga", action="store_true",
+                    help="com --minhas: as apostas foram pagas na Caixa (sem isso, ficam como palpite seu, "
+                         "não apostado); repetir com --paga marca como paga uma aposta já registrada")
     ap.add_argument("--comprado", help='horário do comprovante da Caixa, "dd/mm/aaaa hh:mm" (com --minhas); '
                                        "permite registrar depois do sorteio")
     a = ap.parse_args(argv)
@@ -162,6 +177,8 @@ def main(argv=None) -> int:
             ap.error(f'--comprado inválido: {a.comprado!r} (use "dd/mm/aaaa hh:mm")')
         if bought > datetime.now(TZ):
             ap.error("--comprado está no futuro")
+    if a.paga and not a.minhas:
+        ap.error("--paga só vale com --minhas")
     if a.virada is not None:
         if not a.minhas:
             ap.error("--virada só vale com --minhas")
@@ -177,10 +194,11 @@ def main(argv=None) -> int:
         rec["virada"] = ano
         if bought:
             rec["comprado_em"] = bought.isoformat(timespec="seconds")
-        if any(r.get("tipo") == "usuario" and r.get("virada") == ano and r["apostas"] == rec["apostas"]
-               for r in registro.load()):
-            print(f"Essas apostas já estão registradas para a Mega da Virada {ano}.")
-            return 0
+        rec["paga"] = bool(a.paga or bought)
+        dup = [r for r in registro.effective(registro.load()) if r.get("tipo") == "usuario"
+               and r.get("virada") == ano and r["apostas"] == rec["apostas"]]
+        if dup:
+            return already(dup[0], rec, f"a Mega da Virada {ano}")
         registro.append(rec)
         show_user(rec, p)
         return 0
@@ -194,11 +212,11 @@ def main(argv=None) -> int:
         rec = user_record(alvo, parse_bets(a.minhas), spec, p := probabilities(spec), datetime.now(TZ))
         if bought:
             rec["comprado_em"] = bought.isoformat(timespec="seconds")
-        dup = [r for r in registro.load() if r.get("tipo") == "usuario" and r["concurso"] == alvo
-               and r["apostas"] == rec["apostas"]]
+        rec["paga"] = bool(a.paga or bought)
+        dup = [r for r in registro.effective(registro.load()) if r.get("tipo") == "usuario"
+               and r["concurso"] == alvo and r["apostas"] == rec["apostas"]]
         if dup:
-            print(f"Essas apostas já estão registradas para o concurso {alvo} (em {dup[0]['criado_em'][:16]}).")
-            return 0
+            return already(dup[0], rec, f"o concurso {alvo}")
         registro.append(rec)
         show_user(rec, p)
         return 0

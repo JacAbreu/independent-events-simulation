@@ -22,6 +22,31 @@ def load(path: Path | None = None) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
+def paid(r: dict) -> bool:
+    """Aposta do usuário paga na Caixa. Registros antigos, sem o campo, valem como pagos só se têm comprovante."""
+    return bool(r.get("paga", "comprado_em" in r))
+
+
+def effective(recs: list[dict]) -> list[dict]:
+    """Aplica as correções (`tipo: "correcao"`) e as remove da lista.
+
+    O arquivo só cresce: para corrigir um campo de um registro antigo, acrescenta-se uma linha
+    {"tipo": "correcao", "alvo_criado_em": <criado_em do registro>, "campo": "paga", "valor": ...}.
+    Só o campo `paga` de apostas do usuário pode ser corrigido; a última correção vale.
+    """
+    fix = {}
+    for r in recs:
+        if r.get("tipo") == "correcao" and r.get("campo") == "paga":
+            fix[r["alvo_criado_em"]] = bool(r["valor"])
+    return [{**r, "paga": fix[r["criado_em"]]} if r.get("tipo") == "usuario" and r["criado_em"] in fix else r
+            for r in recs if r.get("tipo") != "correcao"]
+
+
+def correction(target: dict, paga: bool, now: str, motivo: str) -> dict:
+    return {"tipo": "correcao", "criado_em": now, "alvo_criado_em": target["criado_em"],
+            "concurso": target.get("concurso"), "campo": "paga", "valor": paga, "motivo": motivo}
+
+
 def append(rec: dict, path: Path | None = None) -> None:
     path = path or PATH
     path.parent.mkdir(parents=True, exist_ok=True)

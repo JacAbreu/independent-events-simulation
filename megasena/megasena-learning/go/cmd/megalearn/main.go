@@ -34,6 +34,8 @@ type evalConfig struct {
 	Workers int       `json:"workers,omitempty"`
 	// Segments: nome → índices 0-based dos concursos a pontuar à parte (os mesmos em todo histórico).
 	Segments map[string][]int `json:"segments,omitempty"`
+	// PerDraw: inclui em cada pontuação o ΔLL de cada concurso (per_draw); para o bootstrap.
+	PerDraw bool `json:"per_draw,omitempty"`
 }
 
 type evalOutput struct {
@@ -133,7 +135,11 @@ func eval(path string) error {
 					return
 				}
 				for i := range c.Models {
-					out.Scores[c.Models[i].Name][h-c.First] = wf.Run(&c.Models[i], hist, segs...)
+					run := wf.Run
+					if c.PerDraw {
+						run = wf.RunPerDraw
+					}
+					out.Scores[c.Models[i].Name][h-c.First] = run(&c.Models[i], hist, segs...)
 				}
 			}
 		}()
@@ -175,6 +181,11 @@ func predict(path string) error {
 	h, err := history.ReadAt(f, c.Draws, 0)
 	if err != nil {
 		return err
+	}
+	if c.Model.Type == "changepoint" && len(h) > 0 {
+		p, pBias, tau := wf.PredictChangepoint(&c.Model, h)
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"version": version, "config": c, "probabilities": p[:], "p_bias": pBias, "change_at": tau})
 	}
 	p, coef := wf.Predict(&c.Model, h)
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{

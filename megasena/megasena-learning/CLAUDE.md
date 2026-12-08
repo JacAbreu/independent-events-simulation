@@ -77,10 +77,18 @@ São regras fixas, não modelos; servem de placar no `conferir`.
 Números do usuário: `make apostas APOSTAS="../.."` (próximo concurso) e `make virada APOSTAS="../.."`
 (Mega da Virada; registro com `virada: ANO` e `concurso: null`, resolvido pela data 31/12 ou 01/01
 quando sorteada, porque o número do concurso não é conhecido de antemão). `make conferir-virada [ANO=]`
-mostra só a Virada. Aposta do usuário registrada depois do sorteio só conta com `comprado_em` (horário do
+mostra só a Virada. Campo `paga` (desde 08/12/2026): `PAGA=1` quando o usuário apostou na Caixa;
+sem ele, é palpite dele, não apostado (`--comprado` implica paga; registro antigo sem o campo só é pago
+se tiver comprovante). O `conferir` mostra apostas pagas e palpites em seções e acumulados separados,
+nunca somados. Correção de registro antigo é uma linha nova `tipo: "correcao"` (`alvo_criado_em`,
+`campo: "paga"`, `valor`), aplicada por `registro.effective`; a última vale. Aposta do usuário registrada depois do sorteio só conta com `comprado_em` (horário do
 comprovante da Caixa) antes do horário do sorteio. `make conferir` pontua os palpites
 já sorteados (acertos, posição média das sorteadas no ranking, ΔLL) e o acumulado.
-O registro só cresce, nunca é editado; palpite gravado depois das 11h do dia do sorteio
+`make aprendizado` (desde 08/12/2026) retreina o modelo escolhido com 1..c para cada concurso c de 3091
+até o último e mostra o estado aprendido (P(viés), ponto de mudança, dezena 10, top-6, maiores mudanças) em
+`reports/aprendizado.md`; usa 3092+ só como treino, sem acertos, ΔLL nem p (isso é do `conferir` e do HL1).
+Um `treinar` com todos os dados não foi feito de propósito: a escolha do modelo não usa dados reais, então
+daria o mesmo modelo, e os p em 3092+ antecipariam o teste confirmatório. O registro só cresce, nunca é editado; palpite gravado depois das 11h do dia do sorteio
 não conta. Commit antes do sorteio serve de prova de data.
 
 ## Roteiro
@@ -107,6 +115,7 @@ O usuário faz os próprios commits.
 - [x] **Reality check de White (2000)** (item 13, 01/12/2026): passo a passo de Romano e Wolf (2005), t padronizado por S0 (Hansen, 2005); `data/cache/nulo_s0.json` gravado pelo treino. p = 0,002 (piso), 6 de 15 resistem, os mesmos do Holm.
 - [ ] **Pacote dos históricos para repassar** (`make pacote`): `.u64.zst` + manifesto com seeds, configuração, commit e SHA-256; destino (Zenodo, release do GitHub ou só manifesto) a decidir pelo usuário.
 - [x] **Variante de estimação com ponto de mudança** (item 14, 01/12/2026): `bayes_ponto` (`go/internal/wf/changepoint.go`), média bayesiana sobre pontos a cada 50 concursos + hipótese sem viés, prior esparso por dezena (π = 0,9, κ = 200). Poder 66% (todo) e 34% (ponto), escolhido nos dois. Localiza mal o ponto (média dos sintéticos erra centenas de concursos). Curva de poder (`make poder`, com cache): ganha com viés ≥ 13%, empata ou perde com 11–12% (o tamanho do achado real); considerar no pré-registro do HL1.
+- [x] **IC do ΔLL por bootstrap sobre concursos** (`make avaliar`, 08/12/2026): Go devolve o ΔLL de cada concurso (`per_draw`); B = 2000, seed 20261208. Os 12 IC (total e desde 2013) contêm o zero, mesmo onde o p contra S0 está no piso: S0 testa "sorteio justo?" (rejeitado), o IC testa "as previsões batem o 10% com folga?" (não). Posição média e AUC são a mesma informação: AUC = (345 − 6 m)/324.
 - [x] **Cache conferido por amostra** (01/12/2026): mudança no Go não invalida o cache; reavalia 3 históricos por entrada e mantém se idênticos.
 - [ ] **Variante de estimação com esquecimento exponencial** (lacuna, item 15, *concept drift*): contagem com pesos que decaem com a idade, em Go.
 - [x] **Custo do treino:** logística agora opcional (`--logistica N`), como o boosting.

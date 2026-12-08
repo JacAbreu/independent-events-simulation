@@ -104,6 +104,9 @@ type Score struct {
 	ChangeAt float64 `json:"change_at,omitempty"`
 	// Segments: as mesmas métricas restritas a subconjuntos de concursos (ex.: desde 2013, Mega da Virada).
 	Segments map[string]Score `json:"segments,omitempty"`
+	// PerDraw: ΔLL por célula de cada concurso pontuado, em ordem (só com RunPerDraw);
+	// a média é DeltaLogLoss. Serve ao bootstrap sobre concursos.
+	PerDraw []float64 `json:"per_draw,omitempty"`
 	Coef         []float64 `json:"coef,omitempty"`
 }
 
@@ -171,10 +174,13 @@ type scorer struct {
 	dLL, dBr, rankSum, top float64
 	cells, draws           int
 	order                  [nBalls]int
+	keep                   bool      // guardar o ΔLL de cada concurso
+	perDraw                []float64
 }
 
 func (s *scorer) add(p *[nBalls]float64, m uint64) {
 	l1, l0 := -math.Log(p0), -math.Log(1-p0)
+	before := s.dLL
 	for i := range nBalls {
 		if m>>uint(i)&1 == 1 {
 			s.dLL += l1 + math.Log(p[i])
@@ -197,6 +203,9 @@ func (s *scorer) add(p *[nBalls]float64, m uint64) {
 			}
 		}
 	}
+	if s.keep {
+		s.perDraw = append(s.perDraw, (s.dLL-before)/nBalls)
+	}
 	s.cells += nBalls
 	s.draws++
 }
@@ -206,7 +215,8 @@ func (s *scorer) result() Score {
 		return Score{}
 	}
 	return Score{DeltaLogLoss: s.dLL / float64(s.cells), DeltaBrier: s.dBr / float64(s.cells),
-		Cells: s.cells, MeanRank: s.rankSum / float64(6*s.draws), Top6Hits: s.top / float64(s.draws)}
+		Cells: s.cells, MeanRank: s.rankSum / float64(6*s.draws), Top6Hits: s.top / float64(s.draws),
+		PerDraw: s.perDraw}
 }
 
 // start devolve o início da janela de w concursos que termina em b (w = 0: todo o passado).
@@ -315,8 +325,18 @@ func (m *multi) result() Score {
 // Run avalia um modelo num histórico de bitmasks; segs (opcional) restringe a
 // pontuação a subconjuntos de concursos, além do total.
 func Run(s *Spec, h []uint64, segs ...Segment) Score {
+	return run(s, h, false, segs)
+}
+
+// RunPerDraw é Run guardando também o ΔLL de cada concurso pontuado (no total, não nos segmentos).
+func RunPerDraw(s *Spec, h []uint64, segs ...Segment) Score {
+	return run(s, h, true, segs)
+}
+
+func run(s *Spec, h []uint64, perDraw bool, segs []Segment) Score {
 	n := len(h)
 	sc := newMulti(segs)
+	sc.all.keep = perDraw
 	var p [nBalls]float64
 	switch s.Type {
 	case "logistic":
@@ -391,6 +411,14 @@ func Run(s *Spec, h []uint64, segs ...Segment) Score {
 		}
 		return sc.result()
 	}
+}
+
+// PredictChangepoint é o Predict do changepoint com o estado aprendido: P(viés) e o ponto
+// de mudança médio (índice 0-based do concurso), dado que há viés.
+func PredictChangepoint(s *Spec, h []uint64) ([nBalls]float64, float64, float64) {
+	var p [nBalls]float64
+	st := changepointPredict(s, cumCounts(h), len(h), &p)
+	return p, st.pBias, st.tauAvg
 }
 
 // Predict devolve as 60 probabilidades do próximo concurso dado o histórico

@@ -1,4 +1,8 @@
+import json
 import math
+
+import numpy as np
+import pytest
 
 from megalearn import avaliacao as av
 
@@ -58,3 +62,44 @@ def test_white_independentes_mais_exigente_que_um_teste():
     real["t0"] = 2.0                              # p de um teste só ≈ 0,02
     rc = av.reality_check(real, null)
     assert rc["p"] > 0.1                          # com 15 testes independentes, o máximo ≥ 2 é comum
+
+
+def test_bootstrap_ci_deterministico_e_cobre_a_media():
+    x = np.random.default_rng(1).normal(0.3, 1.0, 2000)
+    lo, hi = av.bootstrap_ci(x)
+    assert (lo, hi) == av.bootstrap_ci(x)                      # seed fixa
+    assert lo < x.mean() < hi
+    se = x.std(ddof=1) / np.sqrt(len(x))
+    assert hi - lo == pytest.approx(2 * 1.96 * se, rel=0.1)     # bate com a aproximação normal
+    assert av.bootstrap_ci(np.full(50, 2e-5)) == pytest.approx((2e-5, 2e-5))  # sem variação, sem largura
+
+
+def test_bootstrap_cobertura_no_nulo():
+    """Sob média zero, o IC 95% contém o zero em cerca de 95% das amostras."""
+    rng = np.random.default_rng(2)
+    cover = 0
+    for s in range(200):
+        lo, hi = av.bootstrap_ci(rng.normal(0, 1, 300), b=400, seed=s)
+        cover += lo <= 0 <= hi
+    assert 0.90 <= cover / 200 <= 0.99
+
+
+def test_segment_positions_e_auc():
+    pos = av.segment_positions(3091, 2591)
+    assert len(pos["total"]) == 2591 and len(pos["desde_2013"]) == 1546 and len(pos["virada"]) == 18
+    assert pos["desde_2013"][0] == 1545 - 500 and pos["total"][-1] == 2590
+    # AUC = (345 − 6 m) / 324: confere com a contagem direta de pares num caso conhecido
+    ranks = [1, 2, 3, 40, 50, 60]                          # posições das 6 sorteadas
+    pairs = sum(sum(1 for r in range(1, 61) if r not in ranks and r > x) for x in ranks)
+    assert pairs / (6 * 54) == pytest.approx((345 - 6 * np.mean(ranks)) / 324)
+
+
+def test_per_draw_confere_com_o_treino():
+    """O ΔLL por concurso do Go, na média, reproduz o ΔLL do treino em todos os recortes."""
+    treino = json.loads(av.TREINO_JSON.read_text())
+    pd = av.real_per_draw(treino)
+    res = av.evaluate(treino, None, pd)                        # levanta erro se não conferir
+    assert all("ic95" in r and r["ic95"][0] < r["delta_ll"] < r["ic95"][1] for r in res["linhas"])
+    bad = {k: v[:-1] for k, v in pd.items()}                   # um concurso a menos: precisa recusar
+    with pytest.raises(RuntimeError):
+        av.evaluate(treino, None, bad)

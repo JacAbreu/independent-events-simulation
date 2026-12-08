@@ -1,6 +1,6 @@
 # Treino dos modelos (exploratório)
 
-Gerado por `python -m megalearn.treino` em 01/12/2026 17:28 (0 s de CPU, pico de 177 MB). Concursos reais 1–3091. Históricos sintéticos: 21000 pontuações reaproveitadas de rodadas anteriores, 0 calculadas agora.
+Gerado por `python -m megalearn.treino` em 08/12/2026 14:58 (19 s de CPU, pico de 178 MB). Concursos reais 1–3091. Históricos sintéticos: 21000 pontuações reaproveitadas de rodadas anteriores, 0 calculadas agora.
 
 ## Cenários sintéticos (viés plantado)
 
@@ -94,3 +94,4 @@ Uma linha por execução de `make treinar` (`reports/treinos.jsonl`, só cresce;
 | 2026-12-01 16:58 | 9144bc4+alterado | 3091 | 17500 / 0 | 0 s | 173 MB | bayes_expansivel | 60,9% | 20,1% | 0,004 | 6 de 15 | 0,002 | 6 de 15 | igual à anterior |
 | 2026-12-01 17:12 | 9144bc4+alterado | 3091 | 17500 / 3500 | 129 s | 178 MB | bayes_ponto | 66,1% | 34,1% | 0,004 | 5 de 18 | 0,002 | 8 de 18 | novo (dados, código ou históricos mudaram) |
 | 2026-12-01 17:28 | 9144bc4+alterado | 3091 | 21000 / 0 | 0 s | 177 MB | bayes_ponto | 66,1% | 34,1% | 0,004 | 5 de 18 | 0,002 | 8 de 18 | igual à anterior |
+| 2026-12-08 14:58 | 4c230de+alterado | 3091 | 21000 / 0 | 19 s | 178 MB | bayes_ponto | 66,1% | 34,1% | 0,004 | 5 de 18 | 0,002 | 8 de 18 | igual à anterior |

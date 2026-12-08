@@ -136,3 +136,117 @@ def test_virada_register_and_check(tmp_path, monkeypatch, capsys):
     assert "MEGA DA VIRADA 2024: concurso 2810" in out and "CONCURSO 2810" in out and "MEGA DA VIRADA ===" in out
     assert conferir.main(["--virada", "2026"]) == 0
     assert "Mega da Virada 2026: aguardando o sorteio" in capsys.readouterr().out
+
+
+def test_paid_and_unpaid_never_mix(tmp_path, monkeypatch, capsys):
+    """2 apostas pagas + 2 palpites no mesmo concurso: seções e acumulados separados."""
+    import json
+    from megalearn import registro
+    path = tmp_path / "palpites.jsonl"
+    monkeypatch.setattr(registro, "PATH", path)
+    base = {"tipo": "usuario", "concurso": 3093, "criado_em": "2026-11-30T22:00:00-03:00"}
+    # 3093: 09 11 20 32 40 49
+    registro.append({**base, "paga": True, "apostas": [[9, 11, 20, 1, 2, 3], [32, 4, 5, 6, 7, 8]]})
+    registro.append({**base, "criado_em": "2026-11-30T23:00:00-03:00",
+                     "apostas": [[40, 49, 1, 2, 3, 4], [9, 10, 12, 13, 14, 15]]})   # sem campo: palpite
+    capsys.readouterr()
+    assert conferir.main([]) == 0
+    out = capsys.readouterr().out
+    assert "3) SUAS APOSTAS PAGAS" in out and "4) SEUS PALPITES" in out
+    assert "ACUMULADO das SUAS APOSTAS PAGAS: 2 aposta(s) no(s) concurso(s) 3093; 4 acertos, esperado ao acaso 1,2" in out
+    assert "ACUMULADO dos SEUS PALPITES (não apostados): 2 aposta(s) no(s) concurso(s) 3093; 3 acertos" in out
+    # correção append-only: o palpite das 23h passa a pago; as linhas antigas não mudam
+    before = path.read_text()
+    recs = registro.load()
+    registro.append(registro.correction(recs[1], True, "2026-12-08T10:00:00-03:00", "teste"))
+    assert path.read_text().startswith(before)
+    eff = registro.effective(registro.load())
+    assert len(eff) == 2 and all(registro.paid(r) for r in eff)
+    assert conferir.main([]) == 0
+    assert "SUAS APOSTAS PAGAS: 4 aposta(s)" in capsys.readouterr().out
+    assert json.loads(before.splitlines()[1]).get("paga") is None
+
+
+def test_register_paid_flag(tmp_path, monkeypatch):
+    from megalearn import registro
+    path = tmp_path / "palpites.jsonl"
+    monkeypatch.setattr(registro, "PATH", path)
+    assert palpite.main(["--minhas", "1 2 3 4 5 6"]) == 0
+    assert registro.load()[0]["paga"] is False
+    assert palpite.main(["--minhas", "1 2 3 4 5 6", "--paga"]) == 0        # já registrada: só corrige
+    assert palpite.main(["--minhas", "1 2 3 4 5 6", "--paga"]) == 0        # idempotente
+    recs = registro.load()
+    assert [r["tipo"] for r in recs] == ["usuario", "correcao"]
+    assert registro.paid(registro.effective(recs)[0])
+    assert not registro.paid({"tipo": "usuario"}) and registro.paid({"comprado_em": "x"})
+
+
+def test_correction_rules():
+    from megalearn import registro
+    u = {"tipo": "usuario", "concurso": 3093, "criado_em": "A", "apostas": [[1, 2, 3, 4, 5, 6]]}
+    m = {"concurso": 3093, "criado_em": "A", "modelo": {}}        # modelo com o mesmo criado_em
+    fix = lambda v, campo="paga", alvo="A": {"tipo": "correcao", "alvo_criado_em": alvo,  # noqa: E731
+                                              "campo": campo, "valor": v}
+    eff = lambda *rs: registro.effective(list(rs))  # noqa: E731
+    assert registro.paid(eff(u, fix(True))[0])
+    assert not registro.paid(eff(u, fix(True), fix(False))[0])        # a última vale
+    assert not registro.paid(eff(u, fix(True, campo="apostas"))[0])   # só `paga` pode ser corrigido
+    assert eff(u, fix(True, alvo="B")) == [u]                         # alvo inexistente: nada muda
+    assert "paga" not in eff(m, fix(True))[0]                          # só apostas do usuário
+    assert all(r.get("tipo") != "correcao" for r in eff(u, fix(True)))
+
+
+def test_paid_defaults_and_flags(tmp_path, monkeypatch):
+    from megalearn import registro
+    monkeypatch.setattr(registro, "PATH", tmp_path / "p.jsonl")
+    with pytest.raises(SystemExit):
+        palpite.main(["--paga"])                                       # --paga sem --minhas
+    assert palpite.main(["--minhas", "1 2 3 4 5 6", "--concurso", "3093",
+                         "--comprado", "01/12/2026 17:40"]) == 0       # comprovante implica paga
+    assert palpite.main(["--minhas", "7 8 9 10 11 12", "--virada", "2026", "--paga"]) == 0
+    assert palpite.main(["--minhas", "13 14 15 16 17 18", "--virada", "2026"]) == 0
+    assert [r["paga"] for r in registro.load()] == [True, True, False]
+    # já paga + registrar de novo sem --paga: não "despaga" nem grava nada
+    n = len(registro.load())
+    assert palpite.main(["--minhas", "7 8 9 10 11 12", "--virada", "2026"]) == 0
+    assert len(registro.load()) == n
+
+
+def test_pending_and_alignment(tmp_path, monkeypatch, capsys):
+    from megalearn import registro
+    monkeypatch.setattr(registro, "PATH", tmp_path / "p.jsonl")
+    registro.append({"tipo": "usuario", "concurso": 9999, "criado_em": "2026-12-08T09:00:00-03:00",
+                     "paga": True, "apostas": [[1, 2, 3, 4, 5, 6]]})
+    registro.append({"tipo": "usuario", "concurso": 9999, "criado_em": "2026-12-08T09:05:00-03:00",
+                     "apostas": [[7, 8, 9, 10, 11, 12]]})
+    registro.append({"tipo": "usuario", "concurso": 3093, "criado_em": "2026-11-30T22:00:00-03:00",
+                     "paga": True, "apostas": [[1, 2, 3, 4, 5, 6]]})
+    registro.append({"tipo": "usuario", "concurso": 3093, "criado_em": "2026-12-02T15:00:00-03:00",
+                     "comprado_em": "2026-12-01T17:40:00-03:00", "apostas": [[9, 11, 1, 2, 3, 4]]})
+    registro.append({"tipo": "usuario", "concurso": 3093, "criado_em": "2026-12-02T15:00:00-03:00",
+                     "comprado_em": "2026-12-01T21:30:00-03:00", "apostas": [[9, 11, 20, 1, 2, 3]]})  # depois do sorteio
+    capsys.readouterr()
+    assert conferir.main([]) == 0
+    out = capsys.readouterr().out
+    assert "aposta paga, registrado 08/12 09:00" in out and "palpite seu, registrado 08/12 09:05" in out
+    rows = [ln for ln in out.splitlines() if ln.startswith("  registrada ")]
+    assert len(rows) == 2 and "(comprovante)" in rows[1]            # a tardia (21h30) não aparece
+    assert len({ln.index("de 6") for ln in rows}) == 1               # colunas alinhadas com o comprovante
+    assert "SUAS APOSTAS PAGAS: 2 aposta(s) no(s) concurso(s) 3093; 2 acertos" in out
+    assert "ACUMULADO dos SEUS PALPITES" not in out                   # o palpite do 9999 ainda não foi sorteado
+
+
+@pytest.mark.parametrize("paga, flag", [("1", True), ("", False)])
+def test_make_passes_bets_and_paga(paga, flag):
+    """B1: o make repassa as apostas inteiras (com espaço depois da '/') e o PAGA=1."""
+    import shlex
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    bets = "07 11 16 25 30 49/ 05 10 17 27 37 53 /33 34 40 44 49 52/02 10 13 41 49 53"
+    out = subprocess.run(["make", "-n", "-s", "apostas", f"APOSTAS={bets}", f"PAGA={paga}"], cwd=root,
+                         capture_output=True, text=True, check=True).stdout
+    cmd = shlex.split(next(ln for ln in out.splitlines() if "megalearn.palpite" in ln))
+    assert cmd[cmd.index("--minhas") + 1] == bets
+    assert len(palpite.parse_bets(bets)) == 4
+    assert ("--paga" in cmd) is flag
