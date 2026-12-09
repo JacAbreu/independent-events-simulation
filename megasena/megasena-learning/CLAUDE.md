@@ -89,6 +89,8 @@ até o último e mostra o estado aprendido (P(viés), ponto de mudança, dezena 
 `reports/aprendizado.md`; usa 3092+ só como treino, sem acertos, ΔLL nem p (isso é do `conferir` e do HL1).
 Um `treinar` com todos os dados não foi feito de propósito: a escolha do modelo não usa dados reais, então
 daria o mesmo modelo, e os p em 3092+ antecipariam o teste confirmatório.
+`make tudo` (desde 09/12/2026) é a rotina depois de cada sorteio: `make -C ../megasena-explorer atualizar` →
+conferir → aprendizado → palpite; o commit fica com o usuário.
 `make bolao N=2 DEZENAS=9 [SAIDA=arq]` (desde 08/12/2026, `megalearn.bolao`): probabilidades do modelo escolhido
 treinado com todos os concursos → pesos de Plackett-Luce (`power.calibrate_weights`, seed 20261208) →
 `megasena.apostas.choose` (sobreposição ≤ 2, ≤ k // 3 dezenas até 31, sem 3 consecutivas, gulosa pela sena do

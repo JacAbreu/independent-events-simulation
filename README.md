@@ -29,8 +29,11 @@ combinações contra os sorteios já realizados.
 
 ## Preparação do ambiente
 
-O projeto fica em [`megasena/megasena-explorer/`](megasena/megasena-explorer/). Todos os
-comandos deste README rodam a partir dessa pasta.
+São dois projetos, cada um na sua pasta e com o seu `Makefile`:
+[`megasena/megasena-explorer/`](megasena/megasena-explorer/) (os dados e a pesquisa) e
+[`megasena/megasena-learning/`](megasena/megasena-learning/) (os modelos e os palpites). Cada
+bloco de comandos deste README diz em qual pasta roda; o resumo está em
+[Onde rodar cada `make`](#onde-rodar-cada-make).
 
 **1. Instalar (uma vez só):**
 
@@ -58,12 +61,49 @@ Sem ativar, o comando `python` é o do sistema, que não tem o pacote, e aparece
 `No module named megasena`. Também dá para não ativar e chamar o Python do ambiente
 direto: `~/python-environment/venv/bin/python -m megasena.prob ...`.
 
-**3. Conferir:**
+**3. Conferir** (dentro de `megasena/megasena-explorer/`):
 
 ```bash
 python -m megasena.prob 3 14 15 32 47 59
 make test-fast   # testes rápidos (~40 s); `make test` roda todos, incluindo Go
 ```
+
+## Onde rodar cada `make`
+
+O `make` só lê o `Makefile` da pasta em que você está. A mensagem `make: *** No rule to make target 'X'`
+quase sempre quer dizer pasta errada. Para rodar de qualquer lugar, use `make -C <pasta> <alvo>`, como em
+`make -C ../megasena-explorer atualizar`.
+
+| | `megasena/megasena-explorer/` | `megasena/megasena-learning/` |
+|---|---|---|
+| **Para quê** | baixar os resultados da Caixa e estudar o histórico: frequências, testes de aleatoriedade, simulações, chances de uma aposta | modelos que aprendem com o histórico, comparados ao acaso; registro e conferência de palpites e apostas |
+| **Dados** | é **o dono** dos dados: só aqui se baixa e se regera o histórico | lê o histórico do explorer; não baixa nada sozinho |
+| **Concursos usados** | 1–3091 (o resto fica reservado para o teste de H1), salvo `PERIODO=tudo` | treino e avaliação em 1–3091; os concursos novos entram só como dados de treino (versão atualizada) e na conferência dos palpites |
+| **Alvos** | `setup`, `atualizar`, `data`, `tudo`, `geral`, `h1`, `relatorios`, `report`, `sim`, `test`, `test-fast`, `go`, `lock` | `setup`, `tudo`, `treinar`, `avaliar`, `poder`, `controles`, `aprendizado`, `palpite`, `apostas`, `virada`, `conferir`, `conferir-virada`, `bolao`, `test`, `go` |
+
+**Mesmo nome, coisa diferente.** Quatro alvos existem nas duas pastas:
+
+| Alvo | No explorer | No learning |
+|---|---|---|
+| `make tudo` | atualiza os dados, regera os relatórios das etapas 3 e 4, roda o `geral` de uma aposta e a situação de H1. Pede `DEZENAS="..."` (~2,5 min) | a rotina depois de cada sorteio: atualiza os dados (chama o explorer), `conferir`, `aprendizado` e `palpite`. **Grava no registro de palpites** |
+| `make setup` | cria o venv, instala o pacote `megasena` e compila `megasim`/`megaenum` | faz o `setup` do explorer e depois instala o pacote `megalearn` e compila `megalearn`. Basta rodar este |
+| `make test` | testes do explorer (~1 min) | testes do learning, Go e Python |
+| `make go` | compila os binários do explorer | compila o binário do learning |
+
+**Qual usar no dia a dia:**
+
+| Situação | Pasta | Comando |
+|---|---|---|
+| Saiu um sorteio novo | `megasena-learning` | `make tudo`, depois `git commit` |
+| Só baixar os resultados novos | `megasena-explorer` | `make atualizar` |
+| Ver as chances de uma aposta | `megasena-explorer` | `make geral DEZENAS="..."` ou `python -m megasena.prob ...` |
+| Registrar números que você escolheu ou apostou | `megasena-learning` | `make apostas APOSTAS="..." [PAGA=1]` |
+| Montar apostas de bolão com o modelo | `megasena-learning` | `make bolao N=2 DEZENAS=9 SAIDA=bolao_9.txt` |
+| Montar apostas pelos critérios do explorer (sem o modelo) | `megasena-explorer` | `python -m megasena.apostas escolher --n 2 --dezenas 9 --saida bolao_9.txt` |
+| Regerar os relatórios da pesquisa | `megasena-explorer` | `make relatorios` |
+| Mudou um modelo ou cenário | `megasena-learning` | `make treinar`, depois `make avaliar` |
+
+Para listar os alvos de uma pasta com a descrição de cada um: `grep -E '^[a-z0-9-]+:.*##' Makefile`.
 
 ## Atualizar os resultados da Caixa
 
@@ -147,7 +187,7 @@ O `make tudo` roda, em ordem, e para no primeiro erro:
 Ele regrava arquivos versionados em `data/` e `reports/`; confira com `git diff` antes de commitar.
 Mesmo com concursos novos baixados, nenhum desses passos usa os concursos depois do 3091.
 
-Só as análises da aposta, sem baixar nada nem mexer em relatórios:
+Só as análises da aposta, sem baixar nada nem mexer em relatórios (dentro de `megasena/megasena-explorer/`):
 
 ```bash
 python -m megasena.geral 3 14 15 32 47 59            # as análises da tabela abaixo e, no fim, uma visão geral (~12 s)
@@ -173,7 +213,7 @@ Cada análise também roda sozinha:
 | `python -m megasena.apostas quadras` | Montagens de 20 apostas a partir das quadras que mais saíram, comparadas entre si |
 | `python -m megasena.apostas avaliar "02 10 13 27 41 53/04 18 21 35 37 38"` | As mesmas medidas para as suas apostas: sena exata (justa e com viés) e chance de quadra ou quina em alguma delas |
 
-Dados e relatórios, um de cada vez:
+Dados e relatórios, um de cada vez (dentro de `megasena/megasena-explorer/`):
 
 ```bash
 make atualizar  # baixa os resultados novos e regera data/processed/
@@ -191,6 +231,45 @@ make sim      # reports/etapa4.md e reports/benchmark.md (motor Go)
 - A distribuição de quantas vezes cada uma das 50 milhões de combinações teria premiado tem a forma que o acaso daria.
 
 Detalhes, números e ressalvas: [`reports/`](megasena/megasena-explorer/reports/) e [`CLAUDE.md`](megasena/megasena-explorer/CLAUDE.md).
+
+## Como a exploração e o aprendizado se relacionam
+
+São duas formas de fazer **a mesma pergunta**: a frequência das dezenas foge do acaso de um jeito que
+se repete? O explorer responde com testes estatísticos sobre o histórico; o learning responde treinando
+modelos que tentam prever o próximo concurso e medindo se eles batem o 10% fora da amostra.
+
+**Dependência (só num sentido).** O learning usa o explorer; o explorer não usa o learning.
+
+| O learning usa do explorer | Para quê |
+|---|---|
+| o histórico (`data/processed/megasena_limpo.csv`, via `make atualizar` do explorer) | treinar os modelos e conferir os palpites |
+| o pacote `megasena` (`power.calibrate_weights`, `apostas.choose`) | gerar os históricos sintéticos com viés plantado e montar as apostas do `make bolao` |
+| o achado em aberto (a 10, a 26, o corte de 2013) | motivar os cenários de viés e a dezena acompanhada no `make aprendizado` |
+| a reserva dos concursos 3092–3541 | os dois testes confirmatórios (H1 do explorer, HL1 do learning) usam o mesmo trecho e terão correção conjunta |
+
+**Onde os resultados concordam:**
+
+- **Há desvio no passado.** O explorer vê a 10 alta e a 26 baixa (qui² com p ≈ 0,004; a frequência acumulada,
+  usada como previsão, ganha do nulo com p = 0,006). O learning vê o mesmo: o melhor modelo ganha dos históricos
+  justos (5 de 18 testes resistem a Holm; *reality check* p = 0,002).
+- **As mesmas dezenas.** As 6 mais pesadas no viés hipotético do explorer são 10 27 35 38 46 53; as 6 mais
+  prováveis no modelo do learning são 10 11 27 35 38 53. Cinco em comum.
+- **Nenhum ganho para quem aposta.** No explorer, as "6 mais frequentes" acertam 0,602 por concurso contra
+  0,600 ao acaso; no learning, o IC do ΔLL contém o zero e o top-6 fica entre 0,594 e 0,623. Os dois dizem:
+  o passado não foi uniforme, mas isso não vira previsão útil.
+
+**Onde ainda não concordam:**
+
+- **Quando o desvio começou.** O explorer escolheu 2013 (concurso 1546) olhando os dados, e o teste
+  multivariado de ponto de mudança apontou 1738 (2015, p = 0,047). O modelo com ponto de mudança do learning
+  põe o início, em média, por volta do concurso 1005–1024 ([`reports/aprendizado.md`](megasena/megasena-learning/reports/aprendizado.md)).
+  Os sintéticos mostram que esse modelo localiza mal o ponto (erra centenas de concursos), então a
+  diferença não decide nada.
+
+**O que decide:** os concursos 3092–3541. O explorer testa H1 (já registrada em
+[`reports/hipoteses.md`](megasena/megasena-explorer/reports/hipoteses.md)); o learning testa HL1, ainda em
+rascunho em [`reports/hipoteses.md`](megasena/megasena-learning/reports/hipoteses.md) e que precisa ser
+fechada antes de usar esses concursos. Os palpites registrados a cada sorteio são uma prévia, não o teste.
 
 ## Trilha de aprendizado (`megasena/megasena-learning/`)
 
@@ -210,6 +289,8 @@ make apostas APOSTAS="01 02 03 04 05 06/07 08 09 10 11 12" [PAGA=1]   # registra
 make virada  APOSTAS="..." [PAGA=1]   # o mesmo para a Mega da Virada
 make conferir     # depois do sorteio: sorteio real × palpites sugeridos × suas apostas × seus palpites
 make conferir-virada                  # só a Mega da Virada
+make tudo         # rotina depois de cada sorteio: atualizar → conferir → aprendizado → palpite
+make bolao N=2 DEZENAS=9 [SAIDA=bolao_9.txt]   # apostas de bolão com o modelo (mesma chance real de qualquer aposta)
 ```
 
 O `make treinar` só precisa rodar de novo quando mudam os modelos, os cenários ou as regras de
@@ -235,6 +316,8 @@ make aprendizado                         # o que o modelo aprendeu com o concurs
 make palpite                             # registra os palpites do próximo concurso
 git commit                               # antes do sorteio: o commit é a prova de data
 ```
+
+As quatro primeiras linhas são o `make tudo`.
 
 Tudo vai para [`registro/palpites.jsonl`](megasena/megasena-learning/registro/palpites.jsonl), que
 **só cresce**: nada é editado. Um palpite gravado depois das 11h do dia do sorteio não conta.

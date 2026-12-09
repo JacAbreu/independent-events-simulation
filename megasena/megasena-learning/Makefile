@@ -4,7 +4,7 @@
 VENV ?= $(HOME)/python-environment/venv
 PY ?= $(abspath $(VENV))/bin/python
 
-.PHONY: aprendizado setup go test controles palpite apostas virada conferir conferir-virada treinar avaliar poder bolao
+.PHONY: tudo aprendizado setup go test controles palpite apostas virada conferir conferir-virada treinar avaliar poder bolao
 
 setup:  ## instala o explorer e este pacote no venv (editáveis) e compila o Go
 	$(MAKE) -C ../megasena-explorer setup VENV=$(VENV)
@@ -43,6 +43,13 @@ conferir-virada:  ## confere só a Mega da Virada: make conferir-virada [ANO=202
 
 aprendizado: go  ## o que o modelo aprendeu com cada concurso novo desde o 3091 (P(viés), dezena 10, top-6); sem acertos nem p; segundos
 	$(PY) -m megalearn.aprendizado
+
+tudo: go  ## rotina depois de cada sorteio: atualiza os dados (explorer) → conferir → aprendizado → palpite [DEZENAS=6]
+	$(MAKE) -C ../megasena-explorer atualizar
+	$(PY) -m megalearn.conferir
+	$(PY) -m megalearn.aprendizado
+	$(PY) -m megalearn.palpite --dezenas $(DEZENAS)
+	@echo "Rotina concluída. Falta o commit (antes das 11h do dia do próximo sorteio, para valer como prova de data)."
 
 conferir:  ## confere os palpites registrados (rode antes `make -C ../megasena-explorer atualizar`)
 	$(PY) -m megalearn.conferir
